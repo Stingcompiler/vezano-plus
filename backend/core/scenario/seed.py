@@ -152,6 +152,7 @@ def wipe_tenants(ids: list[uuid.UUID], *, reset_platform: bool) -> int:
         Feedback,
         Member,
         Operation,
+        OperationFlag,
         QuarantinedOperation,
         SupportReport,
         SyncState,
@@ -165,6 +166,7 @@ def wipe_tenants(ids: list[uuid.UUID], *, reset_platform: bool) -> int:
         for model in (
             SyncLog,
             Member,
+            OperationFlag,
             Operation,
             QuarantinedOperation,
             BootstrapPage,

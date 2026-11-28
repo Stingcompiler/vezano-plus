@@ -5165,6 +5165,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sync/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description ORG-12 «عمليات فوق الصلاحية» (0005 §٢٩٧): ما قُبل من الأجهزة فوق صلاحية دور منفّذه ولم
+         *     يُطّلع عليه — لمن يحسم «مراجعة تعارض وحجر» (المالك دائماً).
+         */
+        get: operations["sync_flags_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sync/flags/{flag_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description «اطّلعت» — يُسجَّل باسم من اطّلع ويُدقَّق؛ العملية والوسم يبقيان (0005 §٢٩٧). */
+        post: operations["sync_flags_acknowledge_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sync/pull": {
         parameters: {
             query?: never;
@@ -5721,6 +5758,10 @@ export interface components {
             attachment: string;
             /** @default  */
             attachment_name: string;
+        };
+        FlagAcknowledge: {
+            /** @default  */
+            note: string;
         };
         GroupList: {
             total_items: number;
@@ -18096,6 +18137,125 @@ export interface components {
             reference: string;
             sent_keys: string[];
         };
+        GetSyncFlagsResponse: {
+            as_of: string;
+            can_review: boolean;
+            items: {
+                acknowledge_note: string;
+                acknowledged_at: string;
+                acknowledged_by_name: string;
+                amount_minor: string | null;
+                branch_name: string;
+                can_acknowledge: boolean;
+                cell_value: string;
+                device_name: string;
+                executor_name: string;
+                id: string;
+                kind: string;
+                limit_minor: string | null;
+                members: {
+                    entity: string;
+                    id: string;
+                    payload: {
+                        amount_minor?: string;
+                        branch_id?: string;
+                        business_date?: string;
+                        condition?: string;
+                        delta_base_qty_milli?: string;
+                        destination?: string;
+                        device_id?: string;
+                        factor_milli?: string;
+                        invoice_number?: string;
+                        item_id?: string;
+                        item_name?: string;
+                        line_id?: string;
+                        line_total_minor?: string;
+                        method?: string;
+                        movement_id?: string;
+                        occurred_at?: string;
+                        payment_id?: string;
+                        qty_milli?: string;
+                        reason?: string;
+                        return_id?: string;
+                        return_number?: string;
+                        sale_id?: string;
+                        sale_line_id?: string;
+                        source_entity?: string;
+                        source_id?: string;
+                        subtotal_minor?: string;
+                        total_minor?: string;
+                        unit_code?: string;
+                        unit_id?: string;
+                        unit_price_minor?: string;
+                        user_id?: string;
+                    };
+                }[];
+                occurred_at: string;
+                operation_id: string;
+                permission: string;
+                permission_label: string;
+                reason: string;
+                received_at: string;
+                role_code: string;
+                role_name: string;
+            }[];
+        };
+        PostSyncFlagsByFlagIdAcknowledgeResponse: {
+            item: {
+                acknowledge_note: string;
+                acknowledged_at: string;
+                acknowledged_by_name: string;
+                amount_minor: string | null;
+                branch_name: string;
+                can_acknowledge: boolean;
+                cell_value: string;
+                device_name: string;
+                executor_name: string;
+                id: string;
+                kind: string;
+                limit_minor: string | null;
+                members: {
+                    entity: string;
+                    id: string;
+                    payload: {
+                        amount_minor?: string;
+                        branch_id?: string;
+                        business_date?: string;
+                        delta_base_qty_milli?: string;
+                        device_id?: string;
+                        factor_milli?: string;
+                        invoice_number?: string;
+                        item_id?: string;
+                        item_name?: string;
+                        line_id?: string;
+                        line_total_minor?: string;
+                        method?: string;
+                        movement_id?: string;
+                        occurred_at?: string;
+                        payment_id?: string;
+                        qty_milli?: string;
+                        reason?: string;
+                        sale_id?: string;
+                        source_entity?: string;
+                        source_id?: string;
+                        subtotal_minor?: string;
+                        total_minor?: string;
+                        unit_code?: string;
+                        unit_id?: string;
+                        unit_price_minor?: string;
+                        user_id?: string;
+                    };
+                }[];
+                occurred_at: string;
+                operation_id: string;
+                permission: string;
+                permission_label: string;
+                reason: string;
+                received_at: string;
+                role_code: string;
+                role_name: string;
+            };
+        };
         PostSyncPullResponse: {
             access_manifest_version: string;
             cursors: {
@@ -18296,15 +18456,15 @@ export interface components {
                     };
                 }[];
                 received_at: string;
-            };
+            } | null;
             effect: {
-                balance_if_accept_minor: string;
-                balance_if_reject_minor: string;
-                balance_now_minor: string;
-                confirmed_amount_minor: string;
-                device_amount_minor: string;
-                party_id: string;
-                party_name: string;
+                balance_if_accept_minor?: string;
+                balance_if_reject_minor?: string;
+                balance_now_minor?: string;
+                confirmed_amount_minor?: string;
+                device_amount_minor?: string;
+                party_id?: string;
+                party_name?: string;
             };
             is_owner: boolean;
             item: {
@@ -18322,20 +18482,38 @@ export interface components {
                     entity: string;
                     id: string;
                     payload: {
-                        amount_minor: string;
-                        branch_id: string;
-                        business_date: string;
-                        device_id: string;
-                        kind: string;
-                        method: string;
-                        occurred_at: string;
-                        party_id: string;
-                        reason: string;
-                        receipt_id: string;
-                        receipt_number: string;
-                        reference: string;
-                        shift_id: string;
-                        user_id: string;
+                        amount_minor?: string;
+                        branch_id?: string;
+                        business_date?: string;
+                        delta_base_qty_milli?: string;
+                        device_id?: string;
+                        factor_milli?: string;
+                        invoice_number?: string;
+                        item_id?: string;
+                        item_name?: string;
+                        kind?: string;
+                        line_id?: string;
+                        line_total_minor?: string;
+                        method?: string;
+                        movement_id?: string;
+                        occurred_at?: string;
+                        party_id?: string;
+                        payment_id?: string;
+                        qty_milli?: string;
+                        reason?: string;
+                        receipt_id?: string;
+                        receipt_number?: string;
+                        reference?: string;
+                        sale_id?: string;
+                        shift_id?: string;
+                        source_entity?: string;
+                        source_id?: string;
+                        subtotal_minor?: string;
+                        total_minor?: string;
+                        unit_code?: string;
+                        unit_id?: string;
+                        unit_price_minor?: string;
+                        user_id?: string;
                     };
                 }[];
                 operation_id: string;
@@ -18379,7 +18557,9 @@ export interface components {
                         device_id?: string;
                         discount_minor?: string;
                         factor_milli?: string;
+                        invoice_number?: string;
                         item_id?: string;
+                        item_name?: string;
                         kind?: string;
                         line_id?: string;
                         line_total_minor?: string;
@@ -18388,6 +18568,7 @@ export interface components {
                         movement_id?: string;
                         occurred_at?: string;
                         party_id?: string;
+                        payment_id?: string;
                         qty_milli?: string;
                         reason?: string;
                         receipt_id?: string;
@@ -18401,7 +18582,10 @@ export interface components {
                         shift_id?: string;
                         source_entity?: string;
                         source_id?: string;
+                        subtotal_minor?: string;
                         total_minor?: string;
+                        unit_code?: string;
+                        unit_id?: string;
                         unit_price_minor?: string;
                         user_id?: string;
                         value?: string;
@@ -31283,6 +31467,80 @@ export interface operations {
             };
             /** @description No response body */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sync_flags_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GetSyncFlagsResponse"];
+                };
+            };
+            /** @description No response body */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sync_flags_acknowledge_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FlagAcknowledge"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostSyncFlagsByFlagIdAcknowledgeResponse"];
+                };
+            };
+            /** @description No response body */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No response body */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No response body */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

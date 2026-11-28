@@ -12,6 +12,8 @@ from sync.views import (
     BackupCopyView,
     FeedbackSeenView,
     FeedbackView,
+    FlagAcknowledgeView,
+    FlagListView,
     PullView,
     PushView,
     QuarantineDecideView,
@@ -51,6 +53,13 @@ urlpatterns = [
         "sync/quarantine/<uuid:item_id>/decide",
         QuarantineDecideView.as_view(),
         name="sync-quarantine-decide",
+    ),
+    # ORG-12 «عمليات فوق الصلاحية» (0005 §٢٩٧)
+    path("sync/flags", FlagListView.as_view(), name="sync-flags"),
+    path(
+        "sync/flags/<uuid:flag_id>/acknowledge",
+        FlagAcknowledgeView.as_view(),
+        name="sync-flag-acknowledge",
     ),
     # ACC-05 (T1.3): تسجيل الجهاز والنسخة المادية للتهيئة الأولى (§٨.١٠)
     path("devices/register", RegisterDeviceView.as_view(), name="devices-register"),

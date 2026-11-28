@@ -197,6 +197,8 @@ def detail_payload(q: QuarantinedOperation) -> dict[str, Any]:
         or (kind == "sale_return" and q.code in ACCEPTABLE_RETURN_CODES)
         # اعتماد برمز لم يصحّ عند الرفع (0005 §٢٩٣): القبول يطبّقه كما أعلنه الجهاز بقرار مسجَّل
         or (kind in APPROVAL_KINDS and q.code == APPROVAL_INVALID)
+        # عمل مستخدم معطَّل بعد تعطيله (0005 §٢٩٧، §٩.٢): القبول يطبّقه كما أعلنه الجهاز (ويُوسم)
+        or q.code == USER_DEACTIVATED
     )
     return {
         "item": item_payload(q),
@@ -258,6 +260,8 @@ ACCEPTABLE_RETURN_CODES = (EXCEEDING_RETURN, REFUND_MISMATCH)
 #: الطلبات التي يُعتمد فيها برمز المدير الحاضر (0005 §٢٩٣)
 APPROVAL_INVALID = "approval_invalid"
 APPROVAL_KINDS = ("discount_override", "credit_override", "cash_movement")
+#: عمل مستخدم معطَّل بعد تعطيله (0005 §٢٩٧) — `sync.governance.USER_DEACTIVATED`
+USER_DEACTIVATED = "user_deactivated"
 
 
 def _accept_exceeding_return(q: QuarantinedOperation, *, actor: User) -> dict[str, Any]:
@@ -266,9 +270,16 @@ def _accept_exceeding_return(q: QuarantinedOperation, *, actor: User) -> dict[st
     from core.approvals import accepting_invalid_approval
     from sales.services import accepting_exceeding_return
     from sync.counter import ensure_state
+    from sync.governance import accepting_deactivated_work
     from sync.push import PROTOCOL_VERSION, push
 
-    allow = accepting_invalid_approval if q.code == APPROVAL_INVALID else accepting_exceeding_return
+    allow = (
+        accepting_invalid_approval
+        if q.code == APPROVAL_INVALID
+        else accepting_deactivated_work
+        if q.code == USER_DEACTIVATED
+        else accepting_exceeding_return
+    )
     with allow():
         resp = push(
             device_id=q.device,
@@ -291,7 +302,7 @@ def _accept(q: QuarantinedOperation, *, reason: str, actor: User) -> dict[str, A
     detail = detail_payload(q)
     if not detail["acceptable"]:
         raise ReviewRejected("manual_merge_required")
-    if q.code in (*ACCEPTABLE_RETURN_CODES, APPROVAL_INVALID):
+    if q.code in (*ACCEPTABLE_RETURN_CODES, APPROVAL_INVALID, USER_DEACTIVATED):
         return _accept_exceeding_return(q, actor=actor)
     head = _head(_members(q.original), "parties.PaymentReceipt")
     chead = _head(detail["confirmed"]["members"], "parties.PaymentReceipt")

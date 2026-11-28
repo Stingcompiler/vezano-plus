@@ -22,6 +22,8 @@ from core.models import Device
 from core.permissions import can
 from core.scenario import faults
 from core.tenancy import tenant_context
+from sync.flags import FlagRejected, acknowledge, flag_payload, open_flags
+from sync.flags import get as get_flag
 from sync.models import BackupCopy, Operation, QuarantinedOperation, SupportReport, SyncState
 from sync.pull import pull
 from sync.push import PushError, push
@@ -279,6 +281,69 @@ class QuarantineDecideView(APIView):
                 )
                 return Response({"detail": e.code, "field": e.field}, status=code)
             return Response(out)
+
+
+class FlagListView(APIView):
+    """ORG-12 «عمليات فوق الصلاحية» (0005 §٢٩٧): ما قُبل من الأجهزة فوق صلاحية دور منفّذه ولم
+    يُطّلع عليه — لمن يحسم «مراجعة تعارض وحجر» (المالك دائماً)."""
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(responses={200: None, 403: None})
+    def get(self, request: Request) -> Response:
+        auth, err = _review_ctx(request)
+        if err is not None or auth is None or auth.tenant_id is None:
+            return err or Response(status=status.HTTP_403_FORBIDDEN)
+        with tenant_context(auth.tenant_id):
+            viewer = home.viewer_for(auth.user, auth.device)
+            reviewer = can(viewer, "conflict_review").allowed
+            items = open_flags() if reviewer else []
+            return Response(
+                {
+                    "can_review": reviewer,
+                    "items": [flag_payload(f, viewer.user) for f in items],
+                    "as_of": timezone.now().isoformat().replace("+00:00", "Z"),
+                }
+            )
+
+
+class FlagAcknowledgeSerializer(serializers.Serializer[dict[str, Any]]):
+    note = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
+
+
+class FlagAcknowledgeView(APIView):
+    """«اطّلعت» — يُسجَّل باسم من اطّلع ويُدقَّق؛ العملية والوسم يبقيان (0005 §٢٩٧)."""
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(
+        request=FlagAcknowledgeSerializer,
+        responses={200: None, 403: None, 404: None, 409: None},
+    )
+    def post(self, request: Request, flag_id: uuid.UUID) -> Response:
+        auth, err = _review_ctx(request)
+        if err is not None or auth is None or auth.tenant_id is None:
+            return err or Response(status=status.HTTP_403_FORBIDDEN)
+        s = FlagAcknowledgeSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        with tenant_context(auth.tenant_id):
+            viewer = home.viewer_for(auth.user, auth.device)
+            d = can(viewer, "conflict_review")
+            if not d.allowed:
+                return Response(d.denial(viewer.role_name), status=status.HTTP_403_FORBIDDEN)
+            f = get_flag(flag_id)
+            if f is None:
+                return Response({"detail": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+            try:
+                acknowledge(f, actor=viewer.user, note=str(s.validated_data.get("note", "")))
+            except FlagRejected as e:
+                if e.code == "already_acknowledged":
+                    return Response(
+                        {"detail": e.code, "item": flag_payload(f, viewer.user)},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                return Response({"detail": e.code}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"item": flag_payload(f, viewer.user)})
 
 
 # ما يُسمح له بالدخول في تقرير الدعم (SYS-11؛ ACC-87): بنية تقنية فقط — لا أسماء ولا مبالغ ولا رموز

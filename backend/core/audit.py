@@ -29,6 +29,7 @@ SENSITIVE_KINDS: frozenset[str] = frozenset(
         "party.merged",
         "party.distinct",
         "quarantine.decided",
+        "operation_flag.acknowledged",
         "subscription.reviewed",
         "settings.changed",
         "ownership.requested",
