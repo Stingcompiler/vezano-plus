@@ -4887,8 +4887,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description POS-09: الفواتير في مدى (اليوم/الأسبوع) بنطاق المشاهد؛ المجاميع لمن يرى المال (REP-01
-         *     بصلاحيته) — والقائمة قائمة مراجعة لحظية لا تقرير أداء.
+         * @description POS-09: الفواتير في مدى (اليوم/الأسبوع/مخصّص) بنطاق المشاهد؛ المجاميع لمن يرى المال (REP-01
+         *     بصلاحيته) — والقائمة قائمة مراجعة لحظية لا تقرير أداء. البحث `q` برقم الفاتورة أو اسم العميل
+         *     في كل التواريخ، أو في المدى المخصّص إن اختير (S-15؛ 0005 §٢٩٦).
          */
         get: operations["sales_retrieve"];
         put?: never;
@@ -4961,6 +4962,40 @@ export interface paths {
         put?: never;
         /** @description «إلغاء المستند … بسبب» أو «الاثنان بيعان حقيقيان» — لمدير الفرع أو المالك. */
         post: operations["sales_duplicates_decide_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sales/payments/{payment_id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description «مطابق»: وصل تحويل البيع إلى الحساب — تأكيد بلا أثر على رقم. */
+        post: operations["sales_payments_match_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sales/payments/{payment_id}/not-arrived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description «لم يصل» بسبب: المبلغ دينٌ على عميل الفاتورة المسمّى، وإلا غير محصَّل معلَناً. */
+        post: operations["sales_payments_not_arrived_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5879,6 +5914,10 @@ export interface components {
          * @enum {string}
          */
         ModeEnum: "now" | "after_upload";
+        NotArrived: {
+            /** @default  */
+            reason: string;
+        };
         Notices: {
             needs_action: number;
         };
@@ -14735,11 +14774,15 @@ export interface components {
                 party_name: string;
                 receipt_number: string;
                 reference: string;
+                reference_also_in: string[];
+                sale_id?: string;
+                source: string;
                 user_name: string;
             }[];
             totals: {
                 count: number;
                 receipts_minor: string;
+                sales_minor: string;
             };
         };
         GetPartiesStatementExportsByExportIdResponse: {
@@ -17445,9 +17488,11 @@ export interface components {
             can_all_branches: boolean;
             can_decide: boolean;
             can_totals: boolean;
+            from: string;
             last_sale_at: string;
+            q: string;
             /** @enum {string} */
-            range: "today" | "week";
+            range: "today" | "week" | "custom";
             role_name: string;
             rows: {
                 bank_minor: string;
@@ -17475,6 +17520,7 @@ export interface components {
             }[];
             /** @enum {string} */
             scope: "all" | "branch" | "device";
+            to: string;
             totals: {
                 count: number;
                 total_minor: string;
@@ -17482,7 +17528,10 @@ export interface components {
         };
         GetSalesBySaleIdResponse: {
             bank_minor: string;
+            bank_reference: string;
+            bank_state: string;
             branch_id: string;
+            branch_name: string;
             business_date: string;
             cash_minor: string;
             credit_minor: string;
@@ -17490,6 +17539,9 @@ export interface components {
             device_id: string;
             device_name: string;
             discount_minor: string;
+            discount_mode: string;
+            discount_reason: string;
+            discount_value: string;
             exceeds_discount_cap: boolean;
             id: string;
             invoice_number: string;
@@ -17511,8 +17563,15 @@ export interface components {
             party_name: string;
             payments: {
                 amount_minor: string;
+                bank_state: string;
                 change_minor: string;
+                id: string;
+                matched_at: string;
+                matched_by_name: string;
                 method: string;
+                not_arrived_at: string;
+                not_arrived_by_name: string;
+                not_arrived_reason: string;
                 received_minor: string;
                 reference: string;
             }[];
@@ -17636,7 +17695,10 @@ export interface components {
             decision: string;
             second: {
                 bank_minor: string;
+                bank_reference: string;
+                bank_state: string;
                 branch_id: string;
+                branch_name: string;
                 business_date: string;
                 cash_minor: string;
                 credit_minor: string;
@@ -17644,6 +17706,9 @@ export interface components {
                 device_id: string;
                 device_name: string;
                 discount_minor: string;
+                discount_mode: string;
+                discount_reason: string;
+                discount_value: string;
                 exceeds_discount_cap: boolean;
                 id: string;
                 invoice_number: string;
@@ -17665,8 +17730,15 @@ export interface components {
                 party_name: string;
                 payments: {
                     amount_minor: string;
+                    bank_state: string;
                     change_minor: string;
+                    id: string;
+                    matched_at: string;
+                    matched_by_name: string;
                     method: string;
+                    not_arrived_at: string;
+                    not_arrived_by_name: string;
+                    not_arrived_reason: string;
                     received_minor: string;
                     reference: string;
                 }[];
@@ -17688,6 +17760,65 @@ export interface components {
                 total_minor: string;
                 user_name: string;
             };
+        };
+        PostSalesPaymentsByPaymentIdMatchResponse: {
+            invoice_number: string;
+            party: null;
+            payment: {
+                amount_minor: string;
+                bank_state: string;
+                change_minor: string;
+                id: string;
+                matched_at: string;
+                matched_by_name: string;
+                method: string;
+                not_arrived_at: string;
+                not_arrived_by_name: string;
+                not_arrived_reason: string;
+                received_minor: string;
+                reference: string;
+            };
+            sale_id: string;
+        };
+        PostSalesPaymentsByPaymentIdNotArrivedResponse: {
+            invoice_number: string;
+            party: {
+                aliases: unknown[];
+                balance_as_of: string;
+                balance_minor: string;
+                credit_limit_minor: string;
+                deactivated_at: string;
+                distinct_from_id: string;
+                id: string;
+                is_active: boolean;
+                is_customer: boolean;
+                is_supplier: boolean;
+                last_movement_at: string;
+                last_sale_at: string;
+                market_linked: boolean;
+                merged_into: string;
+                name: string;
+                name_normalized: string;
+                note: string;
+                phone: string;
+                supplier_owed_minor: string;
+                updated_at: string;
+            } | null;
+            payment: {
+                amount_minor: string;
+                bank_state: string;
+                change_minor: string;
+                id: string;
+                matched_at: string;
+                matched_by_name: string;
+                method: string;
+                not_arrived_at: string;
+                not_arrived_by_name: string;
+                not_arrived_reason: string;
+                received_minor: string;
+                reference: string;
+            };
+            sale_id: string;
         };
         GetSearchResponse: {
             elapsed_ms: number;
@@ -30657,7 +30788,10 @@ export interface operations {
         parameters: {
             query?: {
                 branch?: string;
+                from?: string;
+                q?: string;
                 range?: string;
+                to?: string;
             };
             header?: never;
             path?: never;
@@ -30673,6 +30807,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GetSalesResponse"];
                 };
+            };
+            /** @description No response body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description No response body */
             403: {
@@ -30831,6 +30972,96 @@ export interface operations {
             };
             /** @description No response body */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sales_payments_match_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostSalesPaymentsByPaymentIdMatchResponse"];
+                };
+            };
+            /** @description No response body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No response body */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No response body */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sales_payments_not_arrived_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NotArrived"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostSalesPaymentsByPaymentIdNotArrivedResponse"];
+                };
+            };
+            /** @description No response body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No response body */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No response body */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -114,7 +114,11 @@ class SaleLine(TenantScoped):
 
 
 class Payment(TenantScoped):
-    """تسوية البيع (§٧.٤): نقد → الصندوق؛ تحويل → «مسجَّل — غير مطابق»؛ آجل → ذمّة الطرف."""
+    """تسوية البيع (§٧.٤): نقد → الصندوق؛ تحويل → «مسجَّل — غير مطابق»؛ آجل → ذمّة الطرف.
+
+    التحويل يدخل «تحويلات تنتظر المطابقة» (PTY-10) مع سندات القبض (0005 §٢٩٦): «مطابق» يؤكّد
+    وصول المال ولا يغيّر رقماً، و«لم يصل» يُضيف المبلغ إلى ذمّة عميل الفاتورة إن كان مسمّى، وإلا
+    يبقى غير محصَّل معلَناً. القراران متنافيان ونهائيان ويُدقَّقان."""
 
     METHOD = (("cash", "نقد"), ("bank", "تحويل"), ("credit", "آجل"))
 
@@ -125,6 +129,13 @@ class Payment(TenantScoped):
     received_minor = models.BigIntegerField(null=True, blank=True)
     change_minor = models.BigIntegerField(null=True, blank=True)
     reference = models.CharField(max_length=120, blank=True, default="")
+    #: «مطابق» من كشف البنك بفعل المالك الصريح
+    matched_at = models.DateTimeField(null=True, blank=True)
+    matched_by_name = models.CharField(max_length=200, blank=True, default="")
+    #: «لم يصل» بسبب يكتبه المالك — للبيع بعميل مسمّى يصير المبلغ ديناً عليه
+    not_arrived_at = models.DateTimeField(null=True, blank=True)
+    not_arrived_by_name = models.CharField(max_length=200, blank=True, default="")
+    not_arrived_reason = models.CharField(max_length=300, blank=True, default="")
 
     class Meta:
         constraints = [

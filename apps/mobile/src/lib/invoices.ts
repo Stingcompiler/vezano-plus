@@ -3,7 +3,7 @@ import { type LocalSale, readSales } from "@sting/sync-core";
 import { getStorage } from "@/lib/storage";
 
 export type RowSync = "local" | "pending" | "synced" | "reversed";
-export type Range = "today" | "week";
+export type Range = "today" | "week" | "custom";
 
 /** صف فاتورة: محلي (بحالة عمليته) أو خادمي — نظير `Row` في `invoices-client.tsx`. */
 export interface InvoiceRow {
@@ -12,6 +12,8 @@ export interface InvoiceRow {
   readonly occurredAt: string;
   readonly partyName: string;
   readonly totalMinor: string;
+  /** جزء التحويل (S-07؛ 0005 §٢٩٦) — فاتورة «بنكك» تُرى تحويلاً لا «نقدي» بلا أثر. */
+  readonly bankMinor: string;
   readonly sync: RowSync;
   readonly dateSuspect: boolean;
   readonly source: "local" | "server";
@@ -22,6 +24,7 @@ export interface ServerSale {
   readonly invoice_number: string;
   readonly party_name: string;
   readonly total_minor: string;
+  readonly bank_minor?: string;
   readonly occurred_at: string;
   readonly date_suspect: boolean;
   readonly sync_state: "synced" | "reversed";
@@ -49,6 +52,7 @@ export async function localInvoiceRows(): Promise<InvoiceRow[]> {
       occurredAt: s.occurred_at,
       partyName: s.party_name,
       totalMinor: s.total_minor,
+      bankMinor: s.bank_minor,
       sync: st === "synced" ? "synced" : st === "pending" ? "pending" : "local",
       dateSuspect: localDateSuspect(s),
       source: "local",
@@ -63,6 +67,7 @@ export const serverInvoiceRow = (s: ServerSale): InvoiceRow => ({
   occurredAt: s.occurred_at,
   partyName: s.party_name,
   totalMinor: s.total_minor,
+  bankMinor: s.bank_minor ?? "0",
   sync: s.sync_state,
   dateSuspect: s.date_suspect,
   source: "server",
@@ -78,4 +83,25 @@ export function dayLabel(iso: string, now = new Date()): { word: string | null; 
     word: null,
     n: `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`,
   };
+}
+
+/** يوم محلي `YYYY-MM-DD` لوقت ISO — للمدى المخصّص على فواتير الجهاز. */
+export function localDay(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** مدى مخصّص صالح: يومان بصيغة `YYYY-MM-DD` والبداية لا تتأخر عن النهاية. */
+export function customRangeOk(from: string, to: string): boolean {
+  return DAY.test(from) && DAY.test(to) && from <= to;
+}
+
+/** بحث الشاشة (S-15): جزء من رقم الفاتورة أو اسم العميل، بلا تمييز حالة الحروف. */
+export function matchesQuery(r: { number: string; partyName: string }, q: string): boolean {
+  const n = q.trim().toLowerCase();
+  if (!n) return true;
+  return r.number.toLowerCase().includes(n) || r.partyName.toLowerCase().includes(n);
 }

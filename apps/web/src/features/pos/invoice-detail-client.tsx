@@ -45,6 +45,10 @@ interface Detail {
   readonly cash_minor: string;
   readonly bank_minor: string;
   readonly credit_minor: string;
+  /** سبب الخصم وحقل التحويل (S-07، S-15؛ 0005 §٢٩٦) — «» حين لا يُعرفان (إسقاط محلي قديم). */
+  readonly discount_reason?: string | undefined;
+  readonly bank_reference?: string | undefined;
+  readonly bank_state?: BankState | undefined;
   readonly business_date: string;
   readonly occurred_at: string;
   readonly received_at: string;
@@ -60,6 +64,28 @@ interface Detail {
   readonly source: "local" | "server";
 }
 
+/** وضع التحويل في PTY-10: ينتظر المطابقة · مطابق · لم يصل — «» لغير التحويل أو بلا جواب الخادم. */
+export type BankState = "" | "pending" | "matched" | "not_arrived";
+
+interface ServerBank {
+  readonly sync_state?: string;
+  readonly reversal?: Detail["reversal"];
+  readonly bank_state?: BankState;
+  readonly bank_reference?: string;
+  readonly discount_reason?: string;
+  readonly payments?: readonly { readonly method: string; readonly not_arrived_reason?: string }[];
+}
+
+/** «لم يصل» بسببه من دفعة التحويل. */
+const notArrivedReason = (b: ServerBank) =>
+  b.payments?.find((p) => p.method === "bank")?.not_arrived_reason ?? "";
+
+const BANK_STATE_LABEL: Record<Exclude<BankState, "">, string> = {
+  pending: "ينتظر المطابقة",
+  matched: "مطابق",
+  not_arrived: "لم يصل",
+};
+
 function fromLocal(s: LocalSale, sync: RowSync): Detail {
   return {
     id: s.id,
@@ -73,6 +99,8 @@ function fromLocal(s: LocalSale, sync: RowSync): Detail {
     cash_minor: s.cash_minor,
     bank_minor: s.bank_minor,
     credit_minor: s.credit_minor,
+    bank_reference: s.bank_reference ?? "",
+    bank_state: "",
     business_date: s.business_date,
     occurred_at: s.occurred_at,
     received_at: "",
@@ -98,6 +126,7 @@ export function InvoiceDetailClient({ saleId }: { saleId: string }) {
   const [note, setNote] = useState("");
   const [reported, setReported] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [lostReason, setLostReason] = useState("");
   const appRef = useRef(app);
   appRef.current = app;
   const now = new Date();
@@ -126,10 +155,19 @@ export function InvoiceDetailClient({ saleId }: { saleId: string }) {
           const { data, response } = await api().GET("/api/sales/{sale_id}", {
             params: { path: { sale_id: saleId } },
           });
-          const body = data as unknown as
-            { sync_state?: string; reversal?: Detail["reversal"] } | undefined;
-          if (response.ok && body?.sync_state === "reversed")
-            setDetail({ ...mine, sync: "reversed", reversal: body.reversal ?? null });
+          const body = data as unknown as ServerBank | undefined;
+          if (!response.ok || !body) return;
+          // وضع التحويل وسبب الخصم من الخادم — المطابقة قرار خادمي لا يعرفه الجهاز (S-07)
+          setLostReason(notArrivedReason(body));
+          setDetail({
+            ...mine,
+            bank_state: body.bank_state ?? "",
+            bank_reference: body.bank_reference || mine.bank_reference,
+            discount_reason: body.discount_reason ?? "",
+            ...(body.sync_state === "reversed"
+              ? { sync: "reversed" as const, reversal: body.reversal ?? null }
+              : {}),
+          });
         } catch {
           // بلا جواب يبقى المحلي كما هو
         }
@@ -150,6 +188,7 @@ export function InvoiceDetailClient({ saleId }: { saleId: string }) {
           setDetail(null);
           return;
         }
+        setLostReason(notArrivedReason(body as ServerBank));
         setDetail({ ...body, sync: body.sync_state, source: "server" });
       } catch {
         setFailed(true);
@@ -290,11 +329,38 @@ export function InvoiceDetailClient({ saleId }: { saleId: string }) {
                     </span>
                   </div>
                   <div>
+                    <span className="shift-facts__k">تحويل</span>
+                    <span className="shift-facts__v sting-mono">
+                      {formatMinor(detail.bank_minor)}
+                    </span>
+                  </div>
+                  <div>
                     <span className="shift-facts__k">آجل</span>
                     <span className="shift-facts__v sting-mono">
                       {formatMinor(detail.credit_minor)}
                     </span>
                   </div>
+                  {BigInt(detail.discount_minor) > 0n ? (
+                    <div>
+                      <span className="shift-facts__k">خصم</span>
+                      <span className="shift-facts__v">
+                        <span className="sting-mono">−{formatMinor(detail.discount_minor)}</span>
+                        {detail.discount_reason ? <> · {detail.discount_reason}</> : null}
+                      </span>
+                    </div>
+                  ) : null}
+                  {BigInt(detail.bank_minor) > 0n ? (
+                    <div>
+                      <span className="shift-facts__k">تحويل بنكي · المرجع</span>
+                      <span className="shift-facts__v">
+                        <span className="sting-mono">{detail.bank_reference || "—"}</span>
+                        {detail.bank_state ? <> · {BANK_STATE_LABEL[detail.bank_state]}</> : null}
+                        {detail.bank_state === "not_arrived" && lostReason ? (
+                          <> · {lostReason}</>
+                        ) : null}
+                      </span>
+                    </div>
+                  ) : null}
                   {detail.device_name || detail.user_name ? (
                     <div>
                       <span className="shift-facts__k">المنفّذ</span>

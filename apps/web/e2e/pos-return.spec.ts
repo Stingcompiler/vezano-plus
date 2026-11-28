@@ -417,6 +417,29 @@ test.describe("POS-10", () => {
     await expect(root).not.toContainText("480.00");
   });
 
+  test("S-16: وثيقة المرتجع تُطبع — من الفاتورة، والقيمة بعد الخصم، ووجهة الردّ، والكاشير والفرع", async ({
+    page,
+  }) => {
+    // 0005 §٢٩٦: الزبون يأخذ ورقة بما رُدّ، ومرجعٌ لأي نزاع لاحق
+    await seed(page, { role: "owner", discount: true });
+    await pushRoute(page, []);
+    await login(page, RETURN);
+    for (let i = 0; i < 4; i++) await plus(page, "شاي أسود 250غ").click();
+    await page.getByRole("button", { name: "تسجيل المرتجع" }).click();
+    const root = page.locator('[data-screen="POS-10"]');
+    await expect(root).toHaveAttribute("data-state", "success");
+    const doc = root.getByRole("article", { name: /مرتجع RET-KRT-A2-26-000001/ });
+    await expect(doc).toContainText("من الفاتورة");
+    await expect(doc).toContainText("1039");
+    await expect(doc).toContainText("قيمة المرتجع بعد خصم الفاتورة");
+    await expect(doc).toContainText("473.85");
+    await expect(doc).toContainText("رُدّ نقداً");
+    await expect(doc).toContainText("الكاشير");
+    await expect(doc).toContainText("سميرة ع.");
+    await expect(doc).toContainText("الفرع الرئيسي");
+    await expect(page.getByRole("button", { name: "طباعة وثيقة المرتجع" })).toBeVisible();
+  });
+
   test("S-06: فاتورة ألغاها مستند عكسي لا تُردّ", async ({ page }) => {
     await seed(page);
     await page.route(/\/api\/sales\/sale-1039(\?.*)?$/, (route) =>

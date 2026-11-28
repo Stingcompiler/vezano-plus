@@ -650,6 +650,10 @@ export const API_ERRORS_BY_OPERATION: Readonly<
   ],
   "GET /api/sales": [
     {
+      status: 400,
+      code: "validation_error",
+    },
+    {
       status: 403,
       code: "owner_required",
     },
@@ -2278,6 +2282,26 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     {
       status: 409,
       code: "sale_has_returns",
+    },
+  ],
+  "POST /api/sales/payments/{payment_id}/match": [
+    {
+      status: 400,
+      code: "validation_error",
+    },
+    {
+      status: 403,
+      code: "owner_required",
+    },
+    {
+      status: 404,
+      code: "not_found",
+    },
+  ],
+  "POST /api/sales/payments/{payment_id}/not-arrived": [
+    {
+      status: 400,
+      code: "validation_error",
     },
   ],
   "POST /api/shifts/{shift_id}/admin-close": [

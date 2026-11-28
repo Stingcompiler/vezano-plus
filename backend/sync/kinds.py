@@ -545,6 +545,19 @@ def _validate_payment(p: Payload) -> None:
     for n in ("received_minor", "change_minor"):
         if p.get(n) not in (None, ""):
             _money(p, n, unsigned=True)
+    # مرجع التحويل يُفحص في الخادم لا على الجهاز وحده (S-07؛ 0005 §٢٩٦): لازم وبطول الحقل. كل نسخة
+    # من الجهاز كانت تشترطه على الشاشة، فلا يُردّ بيع قديم بهذا الفحص. تكراره لا يردّ البيع — يُعلَن
+    # في «تحويلات تنتظر المطابقة» لأن البيع وقع والبضاعة خرجت.
+    if p["method"] == "bank":
+        ref = str(p.get("reference", "") or "").strip()
+        if not ref:
+            raise KindError("bank transfer requires reference")
+        if len(ref) > BANK_REFERENCE_MAX:
+            raise KindError("bank reference is too long")
+
+
+#: طول حقل المرجع في `sales.Payment` و`parties.PaymentReceipt`
+BANK_REFERENCE_MAX = 120
 
 
 PAYMENT = EntitySpec(

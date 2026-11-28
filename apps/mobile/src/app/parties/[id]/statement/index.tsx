@@ -529,7 +529,7 @@ export default function StatementScreen() {
             const fd = fullDate(r.at);
             return (
               <PRow
-                key={`${r.tag}-${r.id}`}
+                key={`${r.tag}-${r.id}-${r.label}`}
                 title={
                   <>
                     {r.label}

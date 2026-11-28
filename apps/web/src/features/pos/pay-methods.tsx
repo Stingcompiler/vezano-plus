@@ -3,12 +3,14 @@
 import { useRouter } from "next/navigation";
 
 /**
- * وسيلة الدفع (03-D2 POS-07 / 42-D34): «نقداً» POS-05، «آجل» POS-06، «مختلط» POS-07 — شرائح
- * تنقّل بين شاشات الدفع الثلاث على السلة نفسها.
+ * وسيلة الدفع (03-D2 POS-07 / 42-D34): «نقداً» POS-05، «آجل» POS-06، «تحويل» POS-14، «مختلط»
+ * POS-07 — شرائح تنقّل بين شاشات الدفع على السلة نفسها. «تحويل» شريحة مستقلة لا جزءاً من «مختلط»
+ * (S-07؛ 0005 §٢٩٦): «بنكك» وسيلة الدفع الأولى.
  */
 const METHODS = [
   { id: "cash", label: "نقداً", href: "/pos/pay" },
   { id: "credit", label: "آجل", href: "/pos/pay/credit" },
+  { id: "bank", label: "تحويل", href: "/pos/pay/bank" },
   { id: "mixed", label: "مختلط", href: "/pos/pay/mixed" },
 ] as const;
 
