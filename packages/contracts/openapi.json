@@ -58849,6 +58849,9 @@
       "GetReportsCashResponse": {
         "additionalProperties": false,
         "properties": {
+          "branch_id": {
+            "type": "string"
+          },
           "branch_name": {
             "type": "string"
           },
@@ -59126,7 +59129,8 @@
           "completeness",
           "branches",
           "computed_at",
-          "last_closed_date"
+          "last_closed_date",
+          "branch_id"
         ],
         "type": "object"
       },
@@ -59625,6 +59629,9 @@
       "GetReportsSalesResponse": {
         "additionalProperties": false,
         "properties": {
+          "branch_id": {
+            "type": "string"
+          },
           "branch_name": {
             "type": "string"
           },
@@ -59663,6 +59670,9 @@
                 "name": {
                   "type": "string"
                 },
+                "net_minor": {
+                  "type": "string"
+                },
                 "pending": {
                   "type": "integer"
                 },
@@ -59681,7 +59691,8 @@
                 "invoices",
                 "last_sync_at",
                 "pending",
-                "complete"
+                "complete",
+                "net_minor"
               ],
               "type": "object"
             },
@@ -59703,11 +59714,20 @@
                 "date": {
                   "type": "string"
                 },
+                "discount_minor": {
+                  "type": "string"
+                },
+                "gross_minor": {
+                  "type": "string"
+                },
                 "invoices": {
                   "type": "integer"
                 },
                 "net_minor": {
                   "type": "string"
+                },
+                "returns_count": {
+                  "type": "integer"
                 },
                 "returns_minor": {
                   "type": "string"
@@ -59724,7 +59744,10 @@
                 "bank_minor",
                 "revenue_minor",
                 "returns_minor",
-                "net_minor"
+                "net_minor",
+                "gross_minor",
+                "discount_minor",
+                "returns_count"
               ],
               "type": "object"
             },
@@ -59838,6 +59861,12 @@
               "credit_minor": {
                 "type": "string"
               },
+              "discount_minor": {
+                "type": "string"
+              },
+              "gross_minor": {
+                "type": "string"
+              },
               "invoices": {
                 "type": "integer"
               },
@@ -59852,6 +59881,12 @@
               },
               "revenue_minor": {
                 "type": "string"
+              },
+              "reversed_count": {
+                "type": "integer"
+              },
+              "reversed_minor": {
+                "type": "string"
               }
             },
             "required": [
@@ -59863,7 +59898,11 @@
               "cash_minor",
               "credit_minor",
               "bank_minor",
-              "average_minor"
+              "average_minor",
+              "gross_minor",
+              "discount_minor",
+              "reversed_minor",
+              "reversed_count"
             ],
             "type": "object"
           }
@@ -59881,7 +59920,8 @@
           "branches",
           "computed_at",
           "last_sale_date",
-          "cost_columns"
+          "cost_columns",
+          "branch_id"
         ],
         "type": "object"
       },

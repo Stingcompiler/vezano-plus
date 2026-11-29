@@ -23,7 +23,7 @@ from inventory.services import (
     transfer_in_sources,
     unit_fields,
 )
-from sales.reports import Range, _completeness
+from sales.reports import Range, _completeness, chooser_branches, scope_branch_ids
 
 
 def _bounds(rng: Range) -> tuple[datetime, datetime]:
@@ -60,7 +60,9 @@ def stock_report(*, viewer: home.Viewer, rng: Range, branch_id: Any = None) -> d
         if branch is None:
             branch = viewer.branch or Branch.objects.order_by("name").first()
     else:
-        branch = viewer.branch
+        # المدير: فرعٌ من فروعه يختاره (R-11 — 0005 §٢٩٨)، وإلا فرعه
+        ids, _scope = scope_branch_ids(viewer, branch_id)
+        branch = Branch.objects.filter(id=ids[0]).first() if ids else None
     if branch is None:
         return {
             "scope": "branch",
@@ -181,9 +183,7 @@ def stock_report(*, viewer: home.Viewer, rng: Range, branch_id: Any = None) -> d
         "moved_rows": sum(1 for r in rows if r["moved_in_range"]),
         "negatives": negatives,
         "completeness": _completeness([branch.id]),
-        "branches": [{"id": str(b.id), "name": b.name} for b in Branch.objects.order_by("name")]
-        if viewer.is_owner
-        else [],
+        "branches": chooser_branches(viewer),
         "computed_at": _iso(timezone.now()),
         "last_movement_date": timezone.localtime(last_any).date().isoformat() if last_any else "",
     }

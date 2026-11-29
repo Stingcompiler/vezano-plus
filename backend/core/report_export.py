@@ -95,58 +95,55 @@ def _csv(report: str, payload: dict[str, Any]) -> str:
     return fn(payload)
 
 
-def _monthly(by_day: list[dict[str, Any]]) -> list[list[str]]:
+#: أعمدة جدول المبيعات: نقد + تحويل + آجل − مرتجعات = الصافي (R-05 — 0005 §٢٩٨)
+SALES_AMOUNTS = ("cash_minor", "bank_minor", "credit_minor", "returns_minor", "net_minor")
+SALES_HEAD = ["فواتير", "نقد", "تحويل", "آجل", "مرتجعات", "الصافي"]
+
+
+def _monthly(by_day: list[dict[str, Any]], money: Any = None) -> list[list[str]]:
     """الملخص الشهري بدل التفصيل: سطر لكل شهر — مناسب للبنك والمراجع الخارجي (19-D14)."""
+    money = money or _fmt
     acc: dict[str, dict[str, int]] = {}
     for d in by_day:
-        m = acc.setdefault(d["date"][:7], {"n": 0, "cash": 0, "credit": 0, "ret": 0, "net": 0})
-        m["n"] += int(d["invoices"])
-        m["cash"] += int(d["cash_minor"])
-        m["credit"] += int(d["credit_minor"])
-        m["ret"] += int(d["returns_minor"])
-        m["net"] += int(d["net_minor"])
+        m = acc.setdefault(d["date"][:7], {"invoices": 0, **dict.fromkeys(SALES_AMOUNTS, 0)})
+        m["invoices"] += int(d["invoices"])
+        for k in SALES_AMOUNTS:
+            m[k] += int(d[k])
     return [
-        [
-            k,
-            str(v["n"]),
-            _fmt(str(v["cash"])),
-            _fmt(str(v["credit"])),
-            _fmt(str(v["ret"])),
-            _fmt(str(v["net"])),
-        ]
+        [k, str(v["invoices"]), *(money(str(v[a])) for a in SALES_AMOUNTS)]
         for k, v in sorted(acc.items())
     ]
 
 
 def _table(
-    report: str, payload: dict[str, Any], *, monthly: bool = False
+    report: str, payload: dict[str, Any], *, monthly: bool = False, csv: bool = False
 ) -> tuple[list[str], list[list[str]], str]:
-    """رؤوس وصفوف الجدول وسطر الاكتمال/التنويه لكل تقرير — الترويسة تقول أي مدى يغطيه ومتى حُسب."""
+    """رؤوس وصفوف الجدول وسطر الاكتمال/التنويه لكل تقرير — الترويسة تقول أي مدى يغطيه ومتى حُسب.
+    `csv`: مبالغ المبيعات بالجنيه بلا فاصل آلاف (د-٦) فلا تنقسم خلية الملف."""
     if report == "sales":
+        from sales.reports import pounds, scope_line
+
+        money = pounds if csv else _fmt
         c = payload["completeness"]
         note = (
             "مكتمل"
             if c["complete"]
             else f"ناقص {c['pending_ops']} عمليات معلّقة من {len(c['not_synced'])} أجهزة"
         )
+        note = f"{note} · {scope_line(payload)}"
+        t = payload["totals"]
+        total = ["المجموع", str(t["invoices"]), *(money(t[a]) for a in SALES_AMOUNTS)]
         if monthly:
             return (
-                ["الشهر", "فواتير", "نقد", "آجل", "مرتجعات", "الصافي"],
-                _monthly(payload["by_day"]),
+                ["الشهر", *SALES_HEAD],
+                [*_monthly(payload["by_day"], money), total],
                 note + " · ملخص شهري",
             )
         rows = [
-            [
-                d["date"],
-                str(d["invoices"]),
-                _fmt(d["cash_minor"]),
-                _fmt(d["credit_minor"]),
-                _fmt(d["returns_minor"]),
-                _fmt(d["net_minor"]),
-            ]
+            [d["date"], str(d["invoices"]), *(money(d[a]) for a in SALES_AMOUNTS)]
             for d in payload["by_day"]
         ]
-        return ["اليوم", "فواتير", "نقد", "آجل", "مرتجعات", "الصافي"], rows, note
+        return ["اليوم", *SALES_HEAD], [*rows, total], note
     if report == "receivables":
         rows = [
             [
@@ -269,7 +266,8 @@ th,td{{padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:start}}
 <tbody>{body_rows}</tbody></table>
 <p class=note>الترويسة تقول أي مدى يغطيه ومتى حُسب — لا تفقده الورقة حين تخرج من الشاشة.</p>
 </main></body></html>"""
-    return doc, pages, len(rows)
+    # سطر «المجموع» في المبيعات ليس صفّاً من البيانات
+    return doc, pages, len(rows) - (1 if report == "sales" else 0)
 
 
 def check_range(rng: Range, *, monthly: bool = False) -> None:
@@ -381,9 +379,11 @@ def generate(
     ext = "csv" if fmt == "csv" else "html"
     if ext == "csv" and not monthly:
         body = _csv(report, payload)
-        pages, rows = 1, max(0, body.count("\n") - 2)
+        # ترويسة المبيعات ثلاثة أسطر وآخرها «المجموع» (0005 §٢٩٨)؛ غيرها سطران
+        extra = 4 if report == "sales" else 2
+        pages, rows = 1, max(0, body.count("\n") - extra)
     elif ext == "csv":
-        head, table_rows, note = _table(report, payload, monthly=True)
+        head, table_rows, note = _table(report, payload, monthly=True, csv=True)
         body = (
             "\n".join(
                 [f"# {REPORT_LABELS[report]} · ملخص شهري · {rng.start} – {rng.end} · {note}"]
@@ -392,7 +392,7 @@ def generate(
             )
             + "\n"
         )
-        pages, rows = 1, len(table_rows)
+        pages, rows = 1, len(table_rows) - 1  # بلا سطر «المجموع»
     else:
         body, pages, rows = _html(
             report=report,

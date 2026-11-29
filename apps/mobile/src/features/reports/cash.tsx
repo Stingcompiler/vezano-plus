@@ -57,6 +57,8 @@ interface ShiftRow {
 }
 export interface CashPayload {
   scope: "all" | "branch";
+  /** الفرع المعروض فعلاً ("" = كل الفروع) — مدير الفرعين يختار بينهما (R-11 — 0005 §٢٩٨) */
+  branch_id: string;
   branch_name: string;
   can_all_branches: boolean;
   range: { key: string; start: string; end: string; label: string };
@@ -177,9 +179,16 @@ export function CashReport() {
       </ChipGroup>
       {p?.branches.length ? (
         <ChipGroup label={tx(T, "الفرع")}>
-          <Chip label={tx(T, "كل الفروع")} on={!branch} onPress={() => setBranch("")} />
+          {p.can_all_branches ? (
+            <Chip label={tx(T, "كل الفروع")} on={!branch} onPress={() => setBranch("")} />
+          ) : null}
           {p.branches.map((b) => (
-            <Chip key={b.id} label={b.name} on={branch === b.id} onPress={() => setBranch(b.id)} />
+            <Chip
+              key={b.id}
+              label={b.name}
+              on={(p.can_all_branches ? branch : branch || p.branch_id) === b.id}
+              onPress={() => setBranch(b.id)}
+            />
           ))}
         </ChipGroup>
       ) : null}

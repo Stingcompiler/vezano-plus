@@ -83,9 +83,9 @@ def test_sales_report_matches_home_and_declares_incompleteness(ctx: dict[str, An
     # مدى بلا مبيعات: فارغ مع تاريخ آخر بيع لاقتراح المدى الأقرب
     p = c.get("/api/reports/sales?range=yesterday", headers=h).json()
     assert p["totals"]["invoices"] == 0 and p["last_sale_date"] == timezone.localdate().isoformat()
-    # مرشّح الوسيلة
+    # مرشّح الوسيلة بالمبلغ (د-٤ — 0005 §٢٩٨): الفاتورة المختلطة تُسهم بآجلها وحده
     p = c.get("/api/reports/sales?range=today&method=credit", headers=h).json()
-    assert p["totals"]["invoices"] == 1 and p["totals"]["revenue_minor"] == "10000"
+    assert p["totals"]["invoices"] == 1 and p["totals"]["revenue_minor"] == "6000"
 
 
 def test_receivables_report_no_ageing_and_cashier_denied(ctx: dict[str, Any]) -> None:  # noqa: F811

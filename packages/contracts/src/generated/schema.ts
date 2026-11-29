@@ -17131,6 +17131,7 @@ export interface components {
             subscribed: boolean;
         };
         GetReportsCashResponse: {
+            branch_id: string;
             branch_name: string;
             branches: {
                 id: string;
@@ -17327,6 +17328,7 @@ export interface components {
             };
         };
         GetReportsSalesResponse: {
+            branch_id: string;
             branch_name: string;
             branches: {
                 id: string;
@@ -17338,6 +17340,7 @@ export interface components {
                 invoices: number;
                 last_sync_at: string;
                 name: string;
+                net_minor: string;
                 pending: number;
                 returns_minor: string;
                 revenue_minor: string;
@@ -17347,8 +17350,11 @@ export interface components {
                 cash_minor: string;
                 credit_minor: string;
                 date: string;
+                discount_minor: string;
+                gross_minor: string;
                 invoices: number;
                 net_minor: string;
+                returns_count: number;
                 returns_minor: string;
                 revenue_minor: string;
             }[];
@@ -17382,11 +17388,15 @@ export interface components {
                 bank_minor: string;
                 cash_minor: string;
                 credit_minor: string;
+                discount_minor: string;
+                gross_minor: string;
                 invoices: number;
                 net_minor: string;
                 returns_count: number;
                 returns_minor: string;
                 revenue_minor: string;
+                reversed_count: number;
+                reversed_minor: string;
             };
         };
         GetReportsStockResponse: {

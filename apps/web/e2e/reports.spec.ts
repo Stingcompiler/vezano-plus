@@ -29,7 +29,10 @@ const sales = (o: Record<string, unknown> = {}) => ({
   can_all_branches: true,
   range: { key: "today", start: todayIso, end: todayIso, label: "اليوم" },
   method: "all",
+  // الإجمالي 8,500 − الخصم 80 = الإيراد 8,420 = نقد 6,000 + تحويل 420 + آجل 2,000؛ − مرتجعات 120 = 8,300
   totals: {
+    gross_minor: "850000",
+    discount_minor: "8000",
     revenue_minor: "842000",
     returns_minor: "12000",
     net_minor: "830000",
@@ -39,6 +42,8 @@ const sales = (o: Record<string, unknown> = {}) => ({
     credit_minor: "200000",
     bank_minor: "42000",
     average_minor: "5728",
+    reversed_minor: "5000",
+    reversed_count: 1,
   },
   by_branch: [
     {
@@ -46,6 +51,7 @@ const sales = (o: Record<string, unknown> = {}) => ({
       name: "الفرع الرئيسي",
       revenue_minor: "400000",
       returns_minor: "0",
+      net_minor: "400000",
       invoices: 70,
       last_sync_at: new Date(Date.now() - 2 * 60_000).toISOString(),
       pending: 0,
@@ -56,6 +62,7 @@ const sales = (o: Record<string, unknown> = {}) => ({
       name: "فرع السوق",
       revenue_minor: "242000",
       returns_minor: "12000",
+      net_minor: "230000",
       invoices: 40,
       last_sync_at: new Date(Date.now() - 6 * 60_000).toISOString(),
       pending: 0,
@@ -66,6 +73,7 @@ const sales = (o: Record<string, unknown> = {}) => ({
       name: "فرع الكورنيش",
       revenue_minor: "200000",
       returns_minor: "0",
+      net_minor: "200000",
       invoices: 37,
       last_sync_at: new Date(Date.now() - 11 * 60_000).toISOString(),
       pending: 0,
@@ -76,6 +84,7 @@ const sales = (o: Record<string, unknown> = {}) => ({
       name: "فرع النور",
       revenue_minor: "0",
       returns_minor: "0",
+      net_minor: "0",
       invoices: 0,
       last_sync_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
       pending: 0,
@@ -86,11 +95,14 @@ const sales = (o: Record<string, unknown> = {}) => ({
     {
       date: todayIso,
       invoices: 147,
+      gross_minor: "850000",
+      discount_minor: "8000",
       cash_minor: "600000",
       credit_minor: "200000",
       bank_minor: "42000",
       revenue_minor: "842000",
       returns_minor: "12000",
+      returns_count: 4,
       net_minor: "830000",
     },
   ],
@@ -274,13 +286,34 @@ test.describe("REP-01", () => {
     const root = page.locator('[data-screen="REP-01"]');
     await expect(root).toContainText("4 أجهزة من 4 زامنت.");
     await expect(root).toContainText("بيانات مكتملة حتى");
-    await expect(root).toContainText("8,420.00");
+    await expect(root).toContainText("8,300.00");
     await expect(root).toContainText("من 4 فروع زامنت");
     await expect(root).toContainText("4 مرتجعات");
     await expect(root).toContainText("متوسط 57.28");
     await expect(root).toContainText("قبل دقيقتين");
     await expect(root).toContainText("قبل 6 دقائق");
     await expect(root).toContainText("حُسب في 09:41");
+    // R-06 (0005 §٢٩٨): الصافي رقماً رئيسياً ومكوّناته تُجمع أمامك، والملغى بمستند عكسي معلَن
+    await expect(root).toContainText("صافي المبيعات");
+    await expect(root).toContainText("8,300.00");
+    await expect(page.getByTestId("sales-components")).toHaveText(
+      "الإجمالي 8,500.00 · الخصم 80.00 · المرتجعات 120.00",
+    );
+    await expect(page.getByTestId("sales-reversed")).toHaveText(
+      "خارج الأرقام: 1 فواتير ألغاها مستند عكسي بقيمة 50.00.",
+    );
+    // R-05: صفّ اليوم بعمود «تحويل» — نقد + تحويل + آجل − مرتجعات = الصافي
+    const dayTable = page.getByRole("grid", { name: "المبيعات حسب اليوم" });
+    await expect(dayTable.locator("thead th")).toHaveText([
+      "اليوم",
+      "فواتير",
+      "نقد",
+      "تحويل",
+      "آجل",
+      "مرتجعات",
+      "الصافي",
+    ]);
+    await expect(dayTable).toContainText("420.00");
     // ناقص معلوم — الجهازان اللذان لم يزامنا مذكوران في الرأس لا في حاشية
     await page.getByRole("button", { name: "آجل", exact: true }).click();
     await expectFrame(page, info, {
@@ -304,6 +337,14 @@ test.describe("REP-01", () => {
     await expect(root).toContainText("ناقص 7 عمليات");
     await expect(root).toContainText("ناقص عمليتين");
     await expect(root).toContainText("بيانات غير مكتملة");
+    // R-07: تحت مرشّح «آجل» عمودها وحده (المبلغ بالوسيلة — د-٤)
+    await expect(dayTable.locator("thead th")).toHaveText([
+      "اليوم",
+      "فواتير",
+      "آجل",
+      "مرتجعات",
+      "الصافي",
+    ]);
     // المدى بلا مبيعات → اقتراح المدى الأقرب بزرّ ينتقل إليه
     await page.getByRole("button", { name: "كل وسائل الدفع" }).click();
     await page.getByRole("button", { name: "أمس", exact: true }).click();
@@ -369,9 +410,54 @@ test.describe("REP-01", () => {
       ]),
     });
     await expect(root).toContainText("حُسب في 09:41");
-    await expect(root).toContainText("8,420.00");
+    await expect(root).toContainText("8,300.00");
     await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  });
+
+  test("R-11: مديرة الفرعين تتنقّل بينهما، و«كل الفروع» للمالك (0005 §٢٩٨)", async ({
+    page,
+  }, info) => {
+    const asked: string[] = [];
+    await page.route("**/api/reports/sales?**", (route) => {
+      const bid = new URL(route.request().url()).searchParams.get("branch_id") ?? "";
+      asked.push(bid);
+      const b = bid === "b2" ? BRANCHES[1]! : BRANCHES[0]!;
+      return route.fulfill(
+        json(
+          200,
+          sales({
+            scope: "branch",
+            branch_id: b.id,
+            branch_name: b.name,
+            can_all_branches: false,
+            branches: BRANCHES.slice(0, 2),
+            by_branch: sales().by_branch.filter((x) => x.id === b.id),
+          }),
+        ),
+      );
+    });
+    await login(page, "/reports");
+    const root = page.locator('[data-screen="REP-01"]');
+    await expect(root).toHaveAttribute("data-state", "ready");
+    const branchGroup = page.getByRole("group", { name: "الفرع" });
+    await expect(branchGroup.getByRole("button", { name: "الفرع الرئيسي" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await branchGroup.getByRole("button", { name: "فرع السوق" }).click();
+    await expect.poll(() => asked.at(-1)).toBe("b2");
+    await expect(branchGroup.getByRole("button", { name: "فرع السوق" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(root).toContainText("· فرع السوق");
+    await branchGroup.getByRole("button", { name: "كل الفروع" }).click();
+    await expectFrame(page, info, {
+      screenId: "REP-01",
+      state: "permission_denied",
+      texts: fromFrame("REP-01", "permission_denied", ["مدير الفرع يرى فرعه"]),
+    });
   });
 });
 
