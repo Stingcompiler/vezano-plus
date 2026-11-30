@@ -241,6 +241,39 @@ it("وجهة الردّ من الدفع الأصلي: الذمّة أولاً، 
   expect([t.split.bankMinor, t.split.cashMinor, t.destination]).toEqual([10000n, 0n, "bank"]);
 });
 
+/** تحويل «لم يصل» (0005 §٢٩٩): لا يُردّ مالاً بل يُخصم كالآجل — من ذمّة العميل أو مما لم يُحصَّل. */
+it("المرتجع بعد «لم يصل» يُخصم ولا يردّ تحويلاً", async () => {
+  const base = await setup();
+  const { s } = base;
+  const one = [{ saleLineId: "ln-1", qtyMilli: "1000" }];
+  const bankSale = { ...base.sale, cash_minor: "0", bank_minor: "30000" };
+  const lost = { ...EMPTY_RETURN_HISTORY, unreceivedBankMinor: 30000n };
+  const named = returnTotals({ ...bankSale, party_id: "p1" }, one, lost);
+  expect([named.split.creditMinor, named.split.bankMinor, named.destination]).toEqual([
+    10000n,
+    0n,
+    "credit",
+  ]);
+  // مختلط بلا عميل: نقد 100 + تحويل لم يصل 200 — غير المحصَّل أولاً ثم النقد
+  const mixed = { ...base.sale, cash_minor: "10000", bank_minor: "20000" };
+  const partly = { ...EMPTY_RETURN_HISTORY, unreceivedBankMinor: 20000n };
+  const t = returnTotals(mixed, [{ saleLineId: "ln-1", qtyMilli: "3000" }], partly);
+  expect([t.split.creditMinor, t.split.bankMinor, t.split.cashMinor]).toEqual([20000n, 0n, 10000n]);
+  // يُحفظ بلا عميل، ولا يمسّ الدرج إلا بجزئه النقدي
+  const { ret } = await saveReturnLocally(
+    s,
+    retInput({ ...base, sale: bankSale }, { history: lost, lines: one }),
+  );
+  expect([ret.party_id, ret.credit_minor, ret.bank_minor, ret.destination]).toEqual([
+    "",
+    "10000",
+    "0",
+    "credit",
+  ]);
+  // بلا قرار «لم يصل» يبقى الردّ تحويلاً كما كان
+  expect(returnTotals(bankSale, one).split.bankMinor).toBe(10000n);
+});
+
 /** المرتجع المرفوع يظهر محلياً وخادمياً: يُعدّ مرة واحدة. */
 it("returnHistory يدمج مرتجعات الجهاز والخادم بالمعرّف", () => {
   const local = [

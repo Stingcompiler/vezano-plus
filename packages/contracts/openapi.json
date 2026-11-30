@@ -62084,6 +62084,9 @@
           "bank_minor": {
             "type": "string"
           },
+          "bank_not_arrived_minor": {
+            "type": "string"
+          },
           "bank_reference": {
             "type": "string"
           },
@@ -62378,6 +62381,7 @@
           "total_minor",
           "cash_minor",
           "bank_minor",
+          "bank_not_arrived_minor",
           "credit_minor",
           "business_date",
           "occurred_at",
@@ -62757,6 +62761,9 @@
               "bank_minor": {
                 "type": "string"
               },
+              "bank_not_arrived_minor": {
+                "type": "string"
+              },
               "bank_reference": {
                 "type": "string"
               },
@@ -63017,6 +63024,7 @@
               "total_minor",
               "cash_minor",
               "bank_minor",
+              "bank_not_arrived_minor",
               "credit_minor",
               "business_date",
               "occurred_at",

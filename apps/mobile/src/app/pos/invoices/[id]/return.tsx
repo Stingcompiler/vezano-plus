@@ -11,6 +11,7 @@ import {
   type ReturnCondition,
   type ReturnHistory,
   returnTotals,
+  unreceivedBank,
   saveReturnLocally,
   type ServerReturnRow,
   unitDisplay,
@@ -101,7 +102,11 @@ export default function Return() {
       setCtx(c);
       if (!local) return setSale(null);
       // الخادم يعرف مرتجعات الأجهزة الأخرى والعكس؛ بلا اتصال يكفي المحلي
-      let server: { sync_state?: string; returns?: readonly ServerReturnRow[] } | null = null;
+      let server: {
+        sync_state?: string;
+        returns?: readonly ServerReturnRow[];
+        bank_not_arrived_minor?: string;
+      } | null = null;
       try {
         const { data, response } = await api.GET("/api/sales/{sale_id}", {
           params: { path: { sale_id: id } },
@@ -111,7 +116,15 @@ export default function Return() {
         server = null;
       }
       setReversed(server?.sync_state === "reversed");
-      setHistory(await readReturnHistory(storage, id, server?.returns ?? []));
+      // تحويل «لم يصل» يُردّ خصماً لا مالاً — يعرفه الخادم وحده (0005 §٢٩٩)
+      setHistory(
+        await readReturnHistory(
+          storage,
+          id,
+          server?.returns ?? [],
+          BigInt(server?.bank_not_arrived_minor || "0"),
+        ),
+      );
       const op = await storage.read((t) => t.getOperation(local.operation_id));
       setSale(local);
       setSaleOpId(op ? local.operation_id : undefined);
@@ -151,9 +164,12 @@ export default function Return() {
   });
   const overCap = !refund.allowed;
   const cap = refund.unrestricted ? null : (refund.limitMinor ?? 0n);
-  const creditNoParty = split.creditMinor > 0n && !sale?.party_id;
-  const paidCredit = BigInt(sale?.credit_minor || "0") > 0n;
-  const paidBank = BigInt(sale?.bank_minor || "0") > 0n;
+  // تحويل «لم يصل» يُخصم كالآجل: من ذمّة العميل، أو مما لم يُحصَّل بلا عميل (0005 §٢٩٩)
+  const lost = sale ? unreceivedBank(sale, history) : 0n;
+  const lostNoParty = lost > 0n && !sale?.party_id;
+  const creditNoParty = split.creditMinor > 0n && !sale?.party_id && lost === 0n;
+  const paidCredit = BigInt(sale?.credit_minor || "0") > 0n || lost > 0n;
+  const paidBank = BigInt(sale?.bank_minor || "0") - lost > 0n;
   const paidCash = BigInt(sale?.cash_minor || "0") > 0n || (!paidCredit && !paidBank);
   const discounted = BigInt(sale?.discount_minor || "0") > 0n;
   const allAvailable = rows.reduce((a, r) => a + r.available, 0n);
@@ -373,7 +389,7 @@ export default function Return() {
       <GroupedList title={tx(T, "وجهة الرد")}>
         {paidCredit ? (
           <ListRow
-            title={tx(T, "خصماً من ذمة العميل")}
+            title={lostNoParty ? tx(T, "خصماً مما لم يُحصَّل") : tx(T, "خصماً من ذمة العميل")}
             trailing={<M>{formatMinorShort(split.creditMinor.toString())}</M>}
             last={!paidBank && !paidCash}
           />
@@ -393,7 +409,13 @@ export default function Return() {
           />
         ) : null}
       </GroupedList>
-      {paidCredit ? (
+      {lost > 0n ? (
+        <AppText variant="note" muted style={{ marginBottom: SPACE["2"] }}>
+          {lostNoParty
+            ? tx(T, "التحويل لم يصل: الردّ يُخصم مما لم يُحصَّل أولاً.")
+            : tx(T, "التحويل لم يصل: الردّ يُخصم من ذمّة العميل أولاً.")}
+        </AppText>
+      ) : paidCredit ? (
         <AppText variant="note" muted style={{ marginBottom: SPACE["2"] }}>
           {tx(T, "الفاتورة آجلة: الردّ يُخصم من ذمّة العميل أولاً.")}
         </AppText>

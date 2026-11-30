@@ -20,12 +20,14 @@ interface Seed {
   readonly party?: boolean;
   /** خصم 10.00 على الفاتورة (780.00 → 770.00 نقداً). */
   readonly discount?: boolean;
+  /** الفاتورة كلها تحويل (780.00) بدل النقد. */
+  readonly bank?: boolean;
 }
 
 async function seed(page: Page, s: Seed = {}) {
   await openSeedPage(page);
   await page.evaluate(
-    async ({ role, priorTea, party, discount, openedAt }) => {
+    async ({ role, priorTea, party, discount, bank, openedAt }) => {
       const req = indexedDB.open("sting-bootstrap");
       const db = await new Promise<IDBDatabase>((res, rej) => {
         req.onsuccess = () => res(req.result);
@@ -115,9 +117,9 @@ async function seed(page: Page, s: Seed = {}) {
             subtotal_minor: "78000",
             discount_minor: discount ? "1000" : "0",
             total_minor: discount ? "77000" : "78000",
-            cash_minor: party ? "0" : discount ? "77000" : "78000",
-            bank_minor: "0",
-            credit_minor: party ? "78000" : "0",
+            cash_minor: bank || party ? "0" : discount ? "77000" : "78000",
+            bank_minor: bank ? "78000" : "0",
+            credit_minor: party && !bank ? "78000" : "0",
             received_minor: "",
             change_minor: "",
             lines: [
@@ -216,6 +218,7 @@ async function seed(page: Page, s: Seed = {}) {
       priorTea: s.priorTea ?? "",
       party: s.party ?? false,
       discount: s.discount ?? false,
+      bank: s.bank ?? false,
       openedAt: new Date().toISOString(),
     },
   );
@@ -404,6 +407,58 @@ test.describe("POS-10", () => {
       bank_minor: "0",
       cash_minor: "0",
     });
+  });
+
+  test("§٢٩٩: تحويل «لم يصل» — الردّ يُخصم من ذمّة العميل لا تحويلاً", async ({ page }) => {
+    await seed(page, { party: true, bank: true });
+    await page.route(/\/api\/sales\/sale-1039(\?.*)?$/, (route) =>
+      route.fulfill(
+        json(200, {
+          id: "sale-1039",
+          sync_state: "synced",
+          returns: [],
+          bank_not_arrived_minor: "78000",
+        }),
+      ),
+    );
+    const pushed: { kind: string; members: { entity: string; payload?: unknown }[] }[] = [];
+    await pushRoute(page, pushed);
+    await login(page, RETURN);
+    await plus(page, "زيت 1 لتر").click();
+    const root = page.locator('[data-screen="POS-10"]');
+    await expect(root).toContainText("التحويل لم يصل: الردّ يُخصم من ذمّة العميل أولاً.");
+    await expect(root).toContainText("خصماً من ذمة العميل");
+    await expect(root).not.toContainText("تحويلاً بنكياً");
+    await page.getByRole("button", { name: "تسجيل المرتجع" }).click();
+    await expect(root).toHaveAttribute("data-state", "success");
+    const head = pushed[0]!.members.find((m) => m.entity === "sales.SaleReturn")!.payload;
+    expect(head).toMatchObject({
+      destination: "credit",
+      credit_minor: "30000",
+      bank_minor: "0",
+      cash_minor: "0",
+    });
+  });
+
+  test("§٢٩٩: تحويل «لم يصل» بلا عميل — يُخصم مما لم يُحصَّل ولا يخرج مال", async ({ page }) => {
+    await seed(page, { bank: true });
+    await page.route(/\/api\/sales\/sale-1039(\?.*)?$/, (route) =>
+      route.fulfill(
+        json(200, {
+          id: "sale-1039",
+          sync_state: "synced",
+          returns: [],
+          bank_not_arrived_minor: "78000",
+        }),
+      ),
+    );
+    await login(page, RETURN);
+    await plus(page, "زيت 1 لتر").click();
+    const root = page.locator('[data-screen="POS-10"]');
+    await expect(root).toContainText("التحويل لم يصل: الردّ يُخصم مما لم يُحصَّل أولاً.");
+    await expect(root).toContainText("خصماً مما لم يُحصَّل");
+    await expect(root).not.toContainText("عميل مسمّى — شرط الأثر الآجل");
+    await expect(page.getByRole("button", { name: "تسجيل المرتجع" })).toBeEnabled();
   });
 
   test("S-01: فاتورة بخصم — المرتجع يردّ ما دُفع لا سعر القائمة", async ({ page }) => {

@@ -12,6 +12,7 @@ import {
   type ReturnCondition,
   type ReturnHistory,
   returnTotals,
+  unreceivedBank,
   saleFromServer,
   saveReturnLocally,
   type ServerReturnRow,
@@ -80,7 +81,12 @@ export function returnDocLines(ret: LocalReturn, who: { branchName?: string }): 
     lines.push({ label: "رُدّ نقداً", value: formatMinor(ret.cash_minor), mono: true });
   if (BigInt(ret.credit_minor) > 0n)
     lines.push({
-      label: ret.party_name ? `خُصم من الذمّة — ${ret.party_name}` : "خُصم من الذمّة",
+      // بلا عميل لا ذمّة: الجزء الآجل هو تحويل «لم يصل» يُخصم مما لم يُحصَّل (0005 §٢٩٩)
+      label: !ret.party_id
+        ? "خُصم مما لم يُحصَّل"
+        : ret.party_name
+          ? `خُصم من الذمّة — ${ret.party_name}`
+          : "خُصم من الذمّة",
       value: formatMinor(ret.credit_minor),
       mono: true,
     });
@@ -169,6 +175,7 @@ export function ReturnClient({ saleId }: { saleId: string }) {
       type ServerSale = Parameters<typeof saleFromServer>[0] & {
         readonly sync_state?: string;
         readonly returns?: readonly ServerReturnRow[];
+        readonly bank_not_arrived_minor?: string;
       };
       const fetchServer = async (): Promise<ServerSale | null> => {
         if (!navigator.onLine) return null;
@@ -183,7 +190,15 @@ export function ReturnClient({ saleId }: { saleId: string }) {
       };
       const applyServer = async (server: ServerSale | null) => {
         setReversed(server?.sync_state === "reversed");
-        setHistory(await readReturnHistory(storage, saleId, server?.returns ?? []));
+        // تحويل «لم يصل» يُردّ خصماً لا مالاً — يعرفه الخادم وحده (0005 §٢٩٩)
+        setHistory(
+          await readReturnHistory(
+            storage,
+            saleId,
+            server?.returns ?? [],
+            BigInt(server?.bank_not_arrived_minor || "0"),
+          ),
+        );
       };
       if (local) {
         // المحلي فوراً، والخادم يلحق فيُكمل ما رُدّ من أجهزة أخرى ويكشف العكس
@@ -258,10 +273,13 @@ export function ReturnClient({ saleId }: { saleId: string }) {
   const overCap = !refund.allowed;
   const cap = refund.unrestricted ? null : (refund.limitMinor ?? 0n);
   const capValue = total;
-  const creditNoParty = split.creditMinor > 0n && !sale?.party_id;
+  // تحويل «لم يصل» يُخصم كالآجل: من ذمّة العميل، أو مما لم يُحصَّل بلا عميل (0005 §٢٩٩)
+  const lost = sale ? unreceivedBank(sale, history) : 0n;
+  const lostNoParty = lost > 0n && !sale?.party_id;
+  const creditNoParty = split.creditMinor > 0n && !sale?.party_id && lost === 0n;
   // وجهات الدفع الأصلي تُعرض كلها، وما يُردّ إلى كلٍّ منها بجانبها
-  const paidCredit = BigInt(sale?.credit_minor || "0") > 0n;
-  const paidBank = BigInt(sale?.bank_minor || "0") > 0n;
+  const paidCredit = BigInt(sale?.credit_minor || "0") > 0n || lost > 0n;
+  const paidBank = BigInt(sale?.bank_minor || "0") - lost > 0n;
   const paidCash = BigInt(sale?.cash_minor || "0") > 0n || (!paidCredit && !paidBank);
   const discounted = BigInt(sale?.discount_minor || "0") > 0n;
 
@@ -505,7 +523,9 @@ export function ReturnClient({ saleId }: { saleId: string }) {
                   </div>
                   {paidCredit ? (
                     <div>
-                      <span className="shift-facts__k">خصماً من ذمة العميل</span>
+                      <span className="shift-facts__k">
+                        {lostNoParty ? "خصماً مما لم يُحصَّل" : "خصماً من ذمة العميل"}
+                      </span>
                       <span className="shift-facts__v sting-mono">
                         {formatMinor(split.creditMinor.toString())}
                       </span>
@@ -528,7 +548,13 @@ export function ReturnClient({ saleId }: { saleId: string }) {
                     </div>
                   ) : null}
                 </div>
-                {paidCredit ? (
+                {lost > 0n ? (
+                  <p className="acc-choice__note">
+                    {lostNoParty
+                      ? "التحويل لم يصل: الردّ يُخصم مما لم يُحصَّل أولاً."
+                      : "التحويل لم يصل: الردّ يُخصم من ذمّة العميل أولاً."}
+                  </p>
+                ) : paidCredit ? (
                   <p className="acc-choice__note">
                     الفاتورة آجلة: الردّ يُخصم من ذمّة العميل أولاً.
                   </p>
@@ -647,7 +673,9 @@ export function ReturnClient({ saleId }: { saleId: string }) {
                   </div>
                   {BigInt(saved.credit) > 0n ? (
                     <div>
-                      <span className="shift-facts__k">خصماً من ذمة العميل</span>
+                      <span className="shift-facts__k">
+                        {sale.party_id ? "خصماً من ذمة العميل" : "خصماً مما لم يُحصَّل"}
+                      </span>
                       <span className="shift-facts__v sting-mono">{formatMinor(saved.credit)}</span>
                     </div>
                   ) : null}

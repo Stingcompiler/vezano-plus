@@ -170,12 +170,18 @@ def test_damaged_return_goes_to_quarantine_and_credit_refund_lowers_debt(
         assert catalog_services.branch_balances(ctx["branch"].id) == {ITEM: "-1000"}
         assert inventory_services.branch_quarantine(ctx["branch"].id) == {uuid.UUID(ITEM): 1000}
         assert party_services.party_payload(party)["balance_minor"] == "0"
-    # آجل بلا طرف: البيع النقدي بلا عميل لا يُردّ خصماً من ذمّة
+    # آجل بلا طرف: البيع النقدي بلا عميل لا يُردّ خصماً من ذمّة — يُحجر مقابل دفع الفاتورة (الآجل بلا
+    # عميل جائز في الحمولة لتحويل «لم يصل» يُخصم مما لم يُحصَّل — 0005 §٢٩٩)
     assert do_push(ctx, sale_op(ctx, invoice="INV-N")) == ["accepted"]
     with tenant_context(ctx["tenant"].id):
         cash_sale = Sale.objects.get(invoice_number="INV-N")
     bad = return_op(ctx, cash_sale, qty="1000", destination="credit", number="RET-2")
-    assert do_push(ctx, bad) == ["rejected"]
+    assert do_push(ctx, bad) == ["conflicted"]
+    from sync.models import QuarantinedOperation
+
+    with tenant_context(ctx["tenant"].id):
+        held = QuarantinedOperation.objects.order_by("-received_at").first()
+        assert held is not None and held.code == "return_refund_mismatch"
 
 
 def test_server_derives_effects_and_quarantines_exceeding_returns(ctx: dict[str, Any]) -> None:

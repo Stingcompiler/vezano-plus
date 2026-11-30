@@ -35,6 +35,11 @@ export type ReturnDestination = "cash" | "credit" | "bank" | "mixed";
 export interface ReturnHistory {
   readonly qtyByLine: ReadonlyMap<string, bigint>;
   readonly refunded: RefundChannels;
+  /**
+   * تحويل الفاتورة الذي قرّر المالك أنه «لم يصل» (`bank_not_arrived_minor` من الخادم؛ 0005 §٢٩٩):
+   * لا يُردّ مالاً بل يُخصم كالآجل — من ذمّة العميل، أو مما لم يُحصَّل بلا عميل. غائب = صفر.
+   */
+  readonly unreceivedBankMinor?: bigint;
 }
 
 export const EMPTY_RETURN_HISTORY: ReturnHistory = {
@@ -181,22 +186,33 @@ export function returnTotals(
     lineTotals.set(l.saleLineId, t);
     total += t;
   }
-  const split = refundSplit(
-    total,
-    {
-      creditMinor: BigInt(sale.credit_minor || "0"),
-      bankMinor: BigInt(sale.bank_minor || "0"),
-      cashMinor: BigInt(sale.cash_minor || "0"),
-    },
-    history.refunded,
-  );
+  const split = refundSplit(total, paidChannels(sale, history), history.refunded);
   return { lineTotals, totalMinor: total, split, destination: refundDestination(split) };
+}
+
+/** طرق دفع الفاتورة كما يُردّ عليها: تحويل «لم يصل» يُعامَل كالآجل (يُخصم أولاً) لا كالتحويل (0005 §٢٩٩). */
+export function paidChannels(sale: LocalSale, history: ReturnHistory): RefundChannels {
+  const bank = BigInt(sale.bank_minor || "0");
+  const lost = unreceivedBank(sale, history);
+  return {
+    creditMinor: BigInt(sale.credit_minor || "0") + lost,
+    bankMinor: bank - lost,
+    cashMinor: BigInt(sale.cash_minor || "0"),
+  };
+}
+
+/** ما لم يصل من تحويل الفاتورة — بحدود تحويلها. */
+export function unreceivedBank(sale: LocalSale, history: ReturnHistory): bigint {
+  const bank = BigInt(sale.bank_minor || "0");
+  const lost = history.unreceivedBankMinor ?? 0n;
+  return lost < 0n ? 0n : lost > bank ? bank : lost;
 }
 
 /** يدمج مرتجعات الجهاز ومرتجعات الخادم بالمعرّف (المرفوع يظهر في الاثنين ويُعدّ مرة واحدة). */
 export function returnHistory(
   local: readonly LocalReturn[],
   server: readonly ServerReturnRow[] = [],
+  unreceivedBankMinor = 0n,
 ): ReturnHistory {
   const byId = new Map<string, ServerReturnRow>();
   for (const r of server) byId.set(r.id, r);
@@ -220,7 +236,7 @@ export function returnHistory(
     for (const l of r.lines)
       qtyByLine.set(l.sale_line_id, (qtyByLine.get(l.sale_line_id) ?? 0n) + BigInt(l.qty_milli));
   }
-  return { qtyByLine, refunded: { creditMinor, bankMinor, cashMinor } };
+  return { qtyByLine, refunded: { creditMinor, bankMinor, cashMinor }, unreceivedBankMinor };
 }
 
 /** ما رُدّ سابقاً على الفاتورة: مرتجعات هذا الجهاز مدموجةً بما يعرفه الخادم (إن جُلب). */
@@ -228,12 +244,13 @@ export async function readReturnHistory(
   storage: StoragePort,
   saleId: string,
   server: readonly ServerReturnRow[] = [],
+  unreceivedBankMinor = 0n,
 ): Promise<ReturnHistory> {
   const rows = await storage.read((tx) => tx.listProjections(RETURN_PREFIX));
   const local = rows
     .map((r) => r.value as unknown as LocalReturn)
     .filter((r) => r.sale_id === saleId);
-  return returnHistory(local, server);
+  return returnHistory(local, server, unreceivedBankMinor);
 }
 
 /** يبني أعضاء العملية: الحركات مشتقة من حالة البضاعة (صالح → مخزون، تالف → حجر). */
@@ -248,7 +265,13 @@ export function returnDraft(input: ReturnInput, returnNumber: string): Operation
     active,
     input.history,
   );
-  if (split.creditMinor > 0n && !input.sale.party_id) throw new Error("party_required");
+  // بلا عميل لا ذمّة — إلا تحويل «لم يصل» يُخصم مما لم يُحصَّل (0005 §٢٩٩)
+  if (
+    split.creditMinor > 0n &&
+    !input.sale.party_id &&
+    split.creditMinor > unreceivedBank(input.sale, input.history)
+  )
+    throw new Error("party_required");
   const head = {
     return_id: input.returnId,
     return_number: returnNumber,

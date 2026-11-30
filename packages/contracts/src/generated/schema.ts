@@ -18014,6 +18014,7 @@ export interface components {
         };
         GetSalesBySaleIdResponse: {
             bank_minor: string;
+            bank_not_arrived_minor: string;
             bank_reference: string;
             bank_state: string;
             branch_id: string;
@@ -18181,6 +18182,7 @@ export interface components {
             decision: string;
             second: {
                 bank_minor: string;
+                bank_not_arrived_minor: string;
                 bank_reference: string;
                 bank_state: string;
                 branch_id: string;
