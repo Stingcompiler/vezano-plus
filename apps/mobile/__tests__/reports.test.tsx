@@ -176,6 +176,80 @@ describe("REP-01 — تقرير المبيعات", () => {
     await waitFor(() => expect(hint("REP-01")).toBe("empty"));
     expect(screen.getByRole("button", { name: tx("REP-01", "نقترح المدى الأقرب") })).toBeTruthy();
   });
+
+  it("يوم بمرتجع بلا مبيعات ليس فارغاً (R-15 — 0005 §٢٩٨)", async () => {
+    const body = { ...SALES, totals: { ...SALES.totals, invoices: 0, returns_count: 1 } };
+    await renderWith(<Sales />, server({ "GET /api/reports/sales": () => json(200, body) }));
+    await waitFor(() => expect(hint("REP-01")).toBe("ready"));
+  });
+
+  it("الصافي رقماً رئيسياً، وصفّ اليوم بعمود «تحويل» (R-05/R-06 — 0005 §٢٩٨)", async () => {
+    const body = {
+      ...SALES,
+      totals: {
+        ...SALES.totals,
+        gross_minor: "1300000",
+        discount_minor: "50000",
+        returns_minor: "10000",
+        net_minor: "1240000",
+        cash_minor: "1000000",
+        bank_minor: "250000",
+        reversed_minor: "5000",
+        reversed_count: 1,
+      },
+      by_day: [
+        {
+          date: "2026-10-20",
+          invoices: 5,
+          gross_minor: "1300000",
+          discount_minor: "50000",
+          cash_minor: "1000000",
+          bank_minor: "250000",
+          credit_minor: "0",
+          revenue_minor: "1250000",
+          returns_minor: "10000",
+          returns_count: 1,
+          net_minor: "1240000",
+        },
+      ],
+    };
+    await renderWith(<Sales />, server({ "GET /api/reports/sales": () => json(200, body) }));
+    await waitFor(() => expect(hint("REP-01")).toBe("ready"));
+    expect(screen.getByText(tx("REP-01", "صافي المبيعات"))).toBeTruthy();
+    expect(screen.getAllByText(/الإجمالي .*· الخصم .*· المرتجعات/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/· تحويل/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/خارج الأرقام:/).length).toBe(1);
+  });
+
+  it("مديرة الفرعين تتنقّل بينهما (R-11 — 0005 §٢٩٨)", async () => {
+    const asked: string[] = [];
+    const branches = [
+      { id: "b1", name: "الرئيسي" },
+      { id: "b2", name: "بحري" },
+    ];
+    const route = (req: Request) => {
+      const bid = new URL(req.url).searchParams.get("branch_id") ?? "";
+      asked.push(bid);
+      const b = bid === "b2" ? branches[1] : branches[0];
+      return json(200, {
+        ...SALES,
+        scope: "branch",
+        branch_id: b.id,
+        branch_name: b.name,
+        can_all_branches: false,
+        branches,
+      });
+    };
+    await renderWith(<Sales />, server({ "GET /api/reports/sales": route }));
+    await waitFor(() => expect(hint("REP-01")).toBe("ready"));
+    const chip = (name: string) => screen.getByRole("button", { name });
+    expect(chip("الرئيسي").props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(chip("بحري"));
+    await waitFor(() => expect(asked.at(-1)).toBe("b2"));
+    await waitFor(() =>
+      expect(chip("بحري").props.accessibilityState).toMatchObject({ selected: true }),
+    );
+  });
 });
 
 describe("REP-02 — الذمم", () => {

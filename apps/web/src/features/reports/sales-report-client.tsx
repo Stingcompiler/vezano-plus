@@ -29,11 +29,19 @@ type Method = "all" | "cash" | "credit" | "bank";
 
 interface Payload {
   scope: "all" | "branch";
+  /** الفرع المعروض فعلاً ("" = كل الفروع) — مدير الفرعين يختار بينهما (R-11 — 0005 §٢٩٨) */
+  branch_id?: string;
   branch_name: string;
   can_all_branches: boolean;
   range: { key: string; start: string; end: string; label: string };
   method: Method;
+  /**
+   * الإجمالي − الخصم = الإيراد = نقد + تحويل + آجل؛ الإيراد − المرتجعات = الصافي. تحت مرشّح وسيلة:
+   * مبلغها وحده ومرتجعاتها (د-٤). الحقول الاختيارية غائبة في ردٍّ محفوظ قبل 0005 §٢٩٨.
+   */
   totals: {
+    gross_minor?: string;
+    discount_minor?: string;
     revenue_minor: string;
     returns_minor: string;
     net_minor: string;
@@ -43,12 +51,15 @@ interface Payload {
     credit_minor: string;
     bank_minor: string;
     average_minor: string;
+    reversed_minor?: string;
+    reversed_count?: number;
   };
   by_branch: {
     id: string;
     name: string;
     revenue_minor: string;
     returns_minor: string;
+    net_minor?: string;
     invoices: number;
     last_sync_at: string;
     pending: number;
@@ -90,8 +101,11 @@ interface LocalPending {
 
 const CACHE = "rep.sales_cache";
 
-/** معلّق هذا الجهاز في المدى: يُضاف إلى الأرقام موسوماً — الخادم لا يراه بعد. */
-async function localPendingIn(start: string, end: string): Promise<LocalPending> {
+/**
+ * معلّق هذا الجهاز في المدى: يُضاف إلى الأرقام موسوماً — الخادم لا يراه بعد. تحت مرشّح وسيلة يُضاف
+ * مبلغها وحده كما يجمع الخادم (د-٤ — 0005 §٢٩٨).
+ */
+async function localPendingIn(start: string, end: string, method: Method): Promise<LocalPending> {
   try {
     const storage = getStorage();
     const sales = await readSales(storage);
@@ -100,11 +114,15 @@ async function localPendingIn(start: string, end: string): Promise<LocalPending>
     for (const s of sales) {
       const d = s.business_date.slice(0, 10);
       if (d < start || d > end) continue;
+      const amount = BigInt(
+        (method === "all" ? s.total_minor : s[`${method}_minor` as const]) || "0",
+      );
+      if (method !== "all" && amount === 0n) continue;
       const op = await storage.read((tx) => tx.getOperation(s.operation_id));
       const st = op?.state ?? "local";
       if (st !== "local" && st !== "pending") continue;
       count += 1;
-      total += BigInt(s.total_minor);
+      total += amount;
     }
     return { count, totalMinor: total };
   } catch {
@@ -196,7 +214,7 @@ export function SalesReportClient() {
         return;
       }
       setData(body);
-      setLocal(await localPendingIn(body.range.start, body.range.end));
+      setLocal(await localPendingIn(body.range.start, body.range.end, body.method));
       await getStorage().transaction((tx) => tx.putMeta(CACHE, JSON.stringify(body)));
     } catch {
       setFailed(true);
@@ -236,7 +254,7 @@ export function SalesReportClient() {
         ? "loading"
         : incomplete || local.count > 0
           ? "pending_sync"
-          : p.totals.invoices === 0
+          : p.totals.invoices === 0 && p.totals.returns_count === 0
             ? "empty"
             : "ready";
 
@@ -272,10 +290,22 @@ export function SalesReportClient() {
   };
 
   const revenue = p ? BigInt(p.totals.revenue_minor) + local.totalMinor : 0n;
+  // الصافي رقماً رئيسياً (R-06): الإيراد − المرتجعات، ومعلّق هذا الجهاز موسوماً
+  const net = p ? BigInt(p.totals.net_minor) + local.totalMinor : 0n;
   const invoices = p ? p.totals.invoices + local.count : 0;
   const branchesSynced = p ? p.by_branch.filter((b) => b.complete).length : 0;
   const branchChips = p?.branches ?? [];
   const canCompare = p?.can_all_branches ?? false;
+  // مدير الفرعين يختار بين فروعه (R-11؛ د-٧) — «كل الفروع» تبقى للمالك
+  const ownBranches = !canCompare && branchChips.length > 1 ? branchChips : [];
+  const shownMethod = p?.method ?? method;
+  const methodName = (m: Method) =>
+    m === "cash" ? "نقد" : m === "bank" ? "تحويل" : m === "credit" ? "آجل" : "";
+  // أعمدة الوسائل في جدول الأيام: نقد + تحويل + آجل − مرتجعات = الصافي (R-05)؛ تحت مرشّح وسيلة
+  // عمودها وحده — الأخرى صفر بالتعريف لا بالبيع
+  const methodColumns = (["cash", "bank", "credit"] as const).filter(
+    (m) => shownMethod === "all" || shownMethod === m,
+  );
 
   return (
     <Frame title="التقارير" nav={<AppNav currentId="reports" />} footer={null}>
@@ -333,13 +363,31 @@ export function SalesReportClient() {
                         {b.name}
                       </Chip>
                     ))
-                  : p?.branch_name
-                    ? [
-                        <Chip key="mine" on={denied !== "compare"} onClick={() => setDenied(null)}>
-                          {p.branch_name}
-                        </Chip>,
-                      ]
-                    : null}
+                  : ownBranches.length
+                    ? ownBranches.map((b) => (
+                        <Chip
+                          key={b.id}
+                          on={denied !== "compare" && (branch || p?.branch_id) === b.id}
+                          onClick={() => {
+                            setDenied(null);
+                            setAllBranches(false);
+                            setBranch(b.id);
+                          }}
+                        >
+                          {b.name}
+                        </Chip>
+                      ))
+                    : p?.branch_name
+                      ? [
+                          <Chip
+                            key="mine"
+                            on={denied !== "compare"}
+                            onClick={() => setDenied(null)}
+                          >
+                            {p.branch_name}
+                          </Chip>,
+                        ]
+                      : null}
               </div>
               <div className="pos-chips" role="group" aria-label="وسيلة الدفع">
                 <Chip on={method === "all"} onClick={() => setMethod("all")}>
@@ -514,8 +562,31 @@ export function SalesReportClient() {
 
                 <div className="home-kpis rep-kpis">
                   <div className="home-kpi">
-                    <div className="home-kpi__label">الإيراد</div>
-                    <div className="home-kpi__value sting-mono">{formatMinor(revenue)}</div>
+                    <div className="home-kpi__label">صافي المبيعات</div>
+                    <div className="home-kpi__value sting-mono">{formatMinor(net)}</div>
+                    <div className="home-kpi__scope" data-testid="sales-components">
+                      {shownMethod === "all" ? (
+                        <>
+                          الإجمالي{" "}
+                          <span className="sting-mono">
+                            {formatMinor(BigInt(p.totals.gross_minor ?? p.totals.revenue_minor))}
+                          </span>{" "}
+                          · الخصم{" "}
+                          <span className="sting-mono">
+                            {formatMinor(BigInt(p.totals.discount_minor ?? "0"))}
+                          </span>{" "}
+                          · المرتجعات{" "}
+                          <span className="sting-mono">{formatMinor(p.totals.returns_minor)}</span>
+                        </>
+                      ) : (
+                        <>
+                          {methodName(shownMethod)}{" "}
+                          <span className="sting-mono">{formatMinor(p.totals.revenue_minor)}</span>{" "}
+                          · المرتجعات{" "}
+                          <span className="sting-mono">{formatMinor(p.totals.returns_minor)}</span>
+                        </>
+                      )}
+                    </div>
                     <div className="home-kpi__scope">
                       {p.completeness.devices_total === 0 ? (
                         "لا جهاز بيع بعد"
@@ -561,6 +632,16 @@ export function SalesReportClient() {
                     </div>
                   </div>
                 </div>
+                {p.totals.reversed_count ? (
+                  <p className="acc-choice__note" data-testid="sales-reversed">
+                    خارج الأرقام: <span className="sting-mono">{p.totals.reversed_count}</span>{" "}
+                    فواتير ألغاها مستند عكسي بقيمة{" "}
+                    <span className="sting-mono">
+                      {formatMinor(p.totals.reversed_minor ?? "0")}
+                    </span>
+                    .
+                  </p>
+                ) : null}
 
                 <Table
                   caption="المبيعات حسب الفرع"
@@ -577,6 +658,15 @@ export function SalesReportClient() {
                       header: "المرتجعات",
                       mono: true,
                       render: (b) => formatMinor(b.returns_minor),
+                    },
+                    {
+                      key: "net",
+                      header: "الصافي",
+                      mono: true,
+                      render: (b) =>
+                        formatMinor(
+                          b.net_minor ?? String(BigInt(b.revenue_minor) - BigInt(b.returns_minor)),
+                        ),
                     },
                     {
                       key: "sync",
@@ -617,18 +707,12 @@ export function SalesReportClient() {
                         mono: true,
                         render: (d) => String(d.invoices),
                       },
-                      {
-                        key: "cash",
-                        header: "نقد",
+                      ...methodColumns.map((m) => ({
+                        key: m,
+                        header: m === "cash" ? "نقد" : m === "bank" ? "تحويل" : "آجل",
                         mono: true,
-                        render: (d) => formatMinor(d.cash_minor),
-                      },
-                      {
-                        key: "credit",
-                        header: "آجل",
-                        mono: true,
-                        render: (d) => formatMinor(d.credit_minor),
-                      },
+                        render: (d: Payload["by_day"][number]) => formatMinor(d[`${m}_minor`]),
+                      })),
                       {
                         key: "returns",
                         header: "مرتجعات",

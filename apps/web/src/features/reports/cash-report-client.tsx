@@ -53,6 +53,8 @@ interface Row {
 
 interface Payload {
   scope: "all" | "branch";
+  /** الفرع المعروض فعلاً ("" = كل الفروع) — مدير الفرعين يختار بينهما (R-11 — 0005 §٢٩٨) */
+  branch_id: string;
   branch_name: string;
   can_all_branches: boolean;
   range: { key: string; start: string; end: string; label: string };
@@ -240,11 +242,17 @@ export function CashReportClient() {
               </div>
               {p?.branches.length ? (
                 <div className="pos-chips" role="group" aria-label="الفرع">
-                  <Chip on={!branch} onClick={() => setBranch("")}>
-                    كل الفروع
-                  </Chip>
+                  {p.can_all_branches ? (
+                    <Chip on={!branch} onClick={() => setBranch("")}>
+                      كل الفروع
+                    </Chip>
+                  ) : null}
                   {p.branches.map((b) => (
-                    <Chip key={b.id} on={branch === b.id} onClick={() => setBranch(b.id)}>
+                    <Chip
+                      key={b.id}
+                      on={(p.can_all_branches ? branch : branch || p.branch_id) === b.id}
+                      onClick={() => setBranch(b.id)}
+                    >
                       {b.name}
                     </Chip>
                   ))}

@@ -23,11 +23,19 @@ type Method = "all" | "cash" | "credit" | "bank";
 
 export interface SalesPayload {
   scope: "all" | "branch";
+  /** الفرع المعروض فعلاً ("" = كل الفروع) — مدير الفرعين يختار بينهما (R-11 — 0005 §٢٩٨) */
+  branch_id?: string;
   branch_name: string;
   can_all_branches: boolean;
   range: { key: string; start: string; end: string; label: string };
   method: Method;
+  /**
+   * الإجمالي − الخصم = الإيراد = نقد + تحويل + آجل؛ الإيراد − المرتجعات = الصافي. تحت مرشّح وسيلة:
+   * مبلغها وحده ومرتجعاتها (د-٤). الحقول الاختيارية غائبة في ردٍّ محفوظ قبل 0005 §٢٩٨.
+   */
   totals: {
+    gross_minor?: string;
+    discount_minor?: string;
     revenue_minor: string;
     returns_minor: string;
     net_minor: string;
@@ -37,12 +45,15 @@ export interface SalesPayload {
     credit_minor: string;
     bank_minor: string;
     average_minor: string;
+    reversed_minor?: string;
+    reversed_count?: number;
   };
   by_branch: {
     id: string;
     name: string;
     revenue_minor: string;
     returns_minor: string;
+    net_minor?: string;
     invoices: number;
     last_sync_at: string;
     pending: number;
@@ -72,8 +83,11 @@ interface LocalPending {
 
 export const SALES_CACHE = "rep.sales_cache";
 
-/** معلّق هذا الجهاز في المدى: يُضاف إلى الأرقام موسوماً — الخادم لا يراه بعد. */
-async function localPendingIn(start: string, end: string): Promise<LocalPending> {
+/**
+ * معلّق هذا الجهاز في المدى: يُضاف إلى الأرقام موسوماً — الخادم لا يراه بعد. تحت مرشّح وسيلة يُضاف
+ * مبلغها وحده كما يجمع الخادم (د-٤ — 0005 §٢٩٨).
+ */
+async function localPendingIn(start: string, end: string, method: Method): Promise<LocalPending> {
   try {
     const storage = await getStorage();
     const sales = await readSales(storage);
@@ -82,11 +96,15 @@ async function localPendingIn(start: string, end: string): Promise<LocalPending>
     for (const s of sales) {
       const d = s.business_date.slice(0, 10);
       if (d < start || d > end) continue;
+      const amount = BigInt(
+        (method === "all" ? s.total_minor : s[`${method}_minor` as const]) || "0",
+      );
+      if (method !== "all" && amount === 0n) continue;
       const op = await storage.read((t) => t.getOperation(s.operation_id));
       const st = op?.state ?? "local";
       if (st !== "local" && st !== "pending") continue;
       count += 1;
-      total += BigInt(s.total_minor);
+      total += amount;
     }
     return { count, totalMinor: total };
   } catch {
@@ -127,7 +145,7 @@ export function SalesReport() {
 
   useEffect(() => {
     if (!data) return;
-    void localPendingIn(data.range.start, data.range.end).then(setLocal);
+    void localPendingIn(data.range.start, data.range.end, data.method).then(setLocal);
   }, [data]);
 
   const otherPending = p ? p.completeness.pending_ops : 0;
@@ -140,7 +158,7 @@ export function SalesReport() {
         ? "loading"
         : incomplete || local.count > 0
           ? "pending_sync"
-          : p.totals.invoices === 0
+          : p.totals.invoices === 0 && p.totals.returns_count === 0
             ? "empty"
             : "ready";
   const showDenied = state === "permission_denied" || compareDenied;
@@ -172,10 +190,27 @@ export function SalesReport() {
   };
 
   const revenue = p ? BigInt(p.totals.revenue_minor) + local.totalMinor : 0n;
+  // الصافي رقماً رئيسياً (R-06): الإيراد − المرتجعات، ومعلّق هذا الجهاز موسوماً
+  const net = p ? BigInt(p.totals.net_minor) + local.totalMinor : 0n;
   const invoices = p ? p.totals.invoices + local.count : 0;
   const branchesSynced = p ? p.by_branch.filter((b) => b.complete).length : 0;
   const branchChips = p?.branches ?? [];
   const canCompare = p?.can_all_branches ?? false;
+  // مدير الفرعين يختار بين فروعه (R-11؛ د-٧) — «كل الفروع» تبقى للمالك
+  const ownBranches = !canCompare && branchChips.length > 1 ? branchChips : [];
+  const shownMethod = p?.method ?? method;
+  const methodName = (m: Method) =>
+    m === "cash"
+      ? tx(T, "نقد")
+      : m === "bank"
+        ? tx(T, "تحويل")
+        : m === "credit"
+          ? tx(T, "آجل")
+          : "";
+  // نقد + تحويل + آجل − مرتجعات = الصافي (R-05)؛ تحت مرشّح وسيلة عمودها وحده
+  const methodColumns = (["cash", "bank", "credit"] as const).filter(
+    (m) => shownMethod === "all" || shownMethod === m,
+  );
   const rangeText =
     range === "today"
       ? tx(T, "اليوم")
@@ -235,6 +270,19 @@ export function SalesReport() {
               key={b.id}
               label={b.name}
               on={!allBranches && branch === b.id}
+              onPress={() => {
+                setCompareDenied(false);
+                setAllBranches(false);
+                setBranch(b.id);
+              }}
+            />
+          ))
+        ) : ownBranches.length ? (
+          ownBranches.map((b) => (
+            <Chip
+              key={b.id}
+              label={b.name}
+              on={!compareDenied && (branch || p?.branch_id) === b.id}
               onPress={() => {
                 setCompareDenied(false);
                 setAllBranches(false);
@@ -402,9 +450,26 @@ export function SalesReport() {
 
           <GroupedList>
             <Row
-              title={tx(T, "الإيراد")}
+              title={tx(T, "صافي المبيعات")}
               detail={
                 <>
+                  {shownMethod === "all" ? (
+                    <>
+                      {tx(T, "الإجمالي")}{" "}
+                      <N>
+                        {formatMinorShort(BigInt(p.totals.gross_minor ?? p.totals.revenue_minor))}
+                      </N>{" "}
+                      {tx(T, "· الخصم")}{" "}
+                      <N>{formatMinorShort(BigInt(p.totals.discount_minor ?? "0"))}</N>{" "}
+                      {tx(T, "· المرتجعات")} <N>{formatMinorShort(p.totals.returns_minor)}</N>
+                    </>
+                  ) : (
+                    <>
+                      {methodName(shownMethod)} <N>{formatMinorShort(p.totals.revenue_minor)}</N>{" "}
+                      {tx(T, "· المرتجعات")} <N>{formatMinorShort(p.totals.returns_minor)}</N>
+                    </>
+                  )}
+                  {"\n"}
                   {p.completeness.devices_total === 0 ? (
                     tx(T, "لا جهاز بيع بعد")
                   ) : branchesSynced === 0 ? (
@@ -431,7 +496,7 @@ export function SalesReport() {
                   {local.count > 0 ? ` ${tx(T, "· يشمل معلّق هذا الجهاز")}` : ""}
                 </>
               }
-              trailing={<N>{formatMinorShort(revenue)}</N>}
+              trailing={<N>{formatMinorShort(net)}</N>}
             />
             <Row
               title={tx(T, "المرتجعات")}
@@ -458,6 +523,13 @@ export function SalesReport() {
               last
             />
           </GroupedList>
+          {p.totals.reversed_count ? (
+            <AppText variant="note" muted style={{ marginBottom: SPACE["3"] }}>
+              {tx(T, "خارج الأرقام:")} <N>{p.totals.reversed_count}</N>{" "}
+              {tx(T, "فواتير ألغاها مستند عكسي بقيمة")}{" "}
+              <N>{formatMinorShort(p.totals.reversed_minor ?? "0")}</N>.
+            </AppText>
+          ) : null}
 
           <GroupedList title={tx(T, "المبيعات حسب الفرع")}>
             {p.by_branch.map((b, i) => (
@@ -493,6 +565,14 @@ export function SalesReport() {
                     <AppText variant="note" muted>
                       {tx(T, "المرتجعات")} <N>{formatMinorShort(b.returns_minor)}</N>
                     </AppText>
+                    <AppText variant="note" muted>
+                      {tx(T, "الصافي")}{" "}
+                      <N>
+                        {formatMinorShort(
+                          b.net_minor ?? String(BigInt(b.revenue_minor) - BigInt(b.returns_minor)),
+                        )}
+                      </N>
+                    </AppText>
                   </View>
                 }
                 last={i === p.by_branch.length - 1}
@@ -508,10 +588,14 @@ export function SalesReport() {
                   title={<DayCell iso={d.date} />}
                   detail={
                     <>
-                      {tx(T, "فواتير")} <N>{d.invoices}</N> · {tx(T, "نقد")}{" "}
-                      <N>{formatMinorShort(d.cash_minor)}</N> · {tx(T, "آجل")}{" "}
-                      <N>{formatMinorShort(d.credit_minor)}</N> · {tx(T, "مرتجعات")}{" "}
-                      <N>{formatMinorShort(d.returns_minor)}</N>
+                      {tx(T, "فواتير")} <N>{d.invoices}</N>
+                      {methodColumns.map((m) => (
+                        <AppText key={m} variant="secondary">
+                          {" "}
+                          · {methodName(m)} <N>{formatMinorShort(d[`${m}_minor`])}</N>
+                        </AppText>
+                      ))}{" "}
+                      · {tx(T, "مرتجعات")} <N>{formatMinorShort(d.returns_minor)}</N>
                     </>
                   }
                   trailing={

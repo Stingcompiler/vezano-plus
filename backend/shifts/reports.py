@@ -13,8 +13,13 @@ from django.db.models import Max
 from django.utils import timezone
 
 from core import home
-from core.models import Branch
-from sales.reports import Range, _completeness
+from sales.reports import (
+    Range,
+    _completeness,
+    chooser_branches,
+    scope_branch_ids,
+    scope_branch_name,
+)
 from shifts.models import Shift
 from shifts.services import ABANDONED_AFTER, _iso, _variance
 from sync.models import QuarantinedOperation
@@ -65,16 +70,8 @@ def _second_closes() -> dict[uuid.UUID, dict[str, Any]]:
 
 def cash_report(*, viewer: home.Viewer, rng: Range, branch_id: Any = None) -> dict[str, Any]:
     start, end = _bounds(rng)
-    branch_ids: list[uuid.UUID] | None
-    if viewer.is_owner:
-        branch_ids = None
-        if branch_id:
-            try:
-                branch_ids = [uuid.UUID(str(branch_id))]
-            except ValueError:
-                branch_ids = None
-    else:
-        branch_ids = [viewer.branch.id] if viewer.branch else []
+    # المالك: الكل أو فرع؛ المدير: فرعٌ من فروعه يختاره (R-11 — 0005 §٢٩٨)
+    branch_ids, _scope = scope_branch_ids(viewer, branch_id)
     closed = Shift.objects.filter(state="closed", closed_at__gte=start, closed_at__lt=end)
     open_qs = Shift.objects.filter(state="open")
     if branch_ids is not None:
@@ -133,7 +130,8 @@ def cash_report(*, viewer: home.Viewer, rng: Range, branch_id: Any = None) -> di
     ).aggregate(m=Max("closed_at"))["m"]
     return {
         "scope": "all" if branch_ids is None else "branch",
-        "branch_name": viewer.branch.name if viewer.branch else "",
+        "branch_id": str(branch_ids[0]) if branch_ids else "",
+        "branch_name": scope_branch_name(viewer, branch_ids),
         "can_all_branches": viewer.is_owner,
         "range": {
             "key": rng.key,
@@ -154,9 +152,7 @@ def cash_report(*, viewer: home.Viewer, rng: Range, branch_id: Any = None) -> di
         },
         "open_shifts": open_rows,
         "completeness": _completeness(branch_ids),
-        "branches": [{"id": str(b.id), "name": b.name} for b in Branch.objects.order_by("name")]
-        if viewer.is_owner
-        else [],
+        "branches": chooser_branches(viewer),
         "computed_at": _iso(now),
         "last_closed_date": timezone.localtime(last_closed).date().isoformat()
         if last_closed
