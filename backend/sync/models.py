@@ -48,6 +48,11 @@ class Operation(TenantScoped):
     #: رقم أول عضو — للترتيب فقط؛ أعضاء العملية لهم أرقامهم
     server_seq = models.BigIntegerField()
     received_at = models.DateTimeField(auto_now_add=True)
+    #: منفّذ العملية ودوره في فرع الجهاز لحظة تنفيذها (0005 §٢٩٧): تُقاس العملية بهما عند الرفع،
+    #: ويبقيان للمراجعة بأثر رجعي ولو تغيّر الدور أو سُحب الفرع بعدها — لا يُمحى شيء
+    executor_user = models.UUIDField(null=True, blank=True)
+    executor_role = models.CharField(max_length=40, blank=True, default="")
+    executor_role_name = models.CharField(max_length=100, blank=True, default="")
 
     class Meta:
         constraints = [
@@ -115,6 +120,47 @@ class QuarantinedOperation(TenantScoped):
 
     def __str__(self) -> str:
         return f"{self.reason}:{self.operation_id}"
+
+
+class OperationFlag(TenantScoped):
+    """عملية مرفوعة فوق صلاحية دور منفّذها (O-03؛ د-٢؛ 0005 §٢٩٧): **قُبلت** لأن الجهاز عمل بلا
+    اتصال، ووُسمت لتظهر للمالك في «قرارات تنتظرك». الخلية والحدّ والدور محفوظة كما قيست لحظة الرفع،
+    فتعديل المصفوفة بعدها لا يغيّر الوسم. اطّلاع المالك يُسجَّل هنا وفي التدقيق، ولا يمحو شيئاً."""
+
+    operation = models.ForeignKey(Operation, on_delete=models.PROTECT, related_name="flags")
+    kind = models.CharField(max_length=64)
+    #: مفتاح المصفوفة الذي قيست به العملية وسبب التجاوز (`permissions.Decision.reason`)
+    permission = models.CharField(max_length=40)
+    reason = models.CharField(max_length=40)
+    cell_value = models.CharField(max_length=20, blank=True, default="")
+    limit_minor = models.BigIntegerField(null=True, blank=True)
+    #: مال العملية (البيع والمرتجع والسداد والحركة والعجز) — للعرض والترتيب
+    amount_minor = models.BigIntegerField(null=True, blank=True)
+    executor_user = models.UUIDField()
+    executor_name = models.CharField(max_length=200, blank=True, default="")
+    role_code = models.CharField(max_length=40, blank=True, default="")
+    role_name = models.CharField(max_length=100, blank=True, default="")
+    branch = models.UUIDField(null=True, blank=True)
+    branch_name = models.CharField(max_length=200, blank=True, default="")
+    device = models.UUIDField()
+    occurred_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    acknowledged_by = models.UUIDField(null=True, blank=True)
+    acknowledged_by_name = models.CharField(max_length=200, blank=True, default="")
+    acknowledge_note = models.TextField(blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "id"], name="sync_opflag_tenant_id"),
+            models.UniqueConstraint(
+                fields=["tenant", "operation", "permission"], name="sync_opflag_unique"
+            ),
+        ]
+        indexes = [models.Index(fields=["tenant", "acknowledged_at"], name="sync_opflag_open")]
+
+    def __str__(self) -> str:
+        return f"{self.permission}:{self.reason}:{self.kind}"
 
 
 class SupportReport(TenantScoped):

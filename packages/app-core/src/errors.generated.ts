@@ -1,6 +1,6 @@
 /* مولَّد آلياً من backend/core/api_contract.json (pnpm --filter @sting/app-core generate) — لا يُحرَّر يدوياً. */
 
-/** كل رموز `detail` التي رُصدت من الخادم (236 رمزاً). */
+/** كل رموز `detail` التي رُصدت من الخادم (238 رمزاً). */
 export const API_ERROR_CODES = [
   "account_exists",
   "ack_dropped",
@@ -11,6 +11,7 @@ export const API_ERROR_CODES = [
   "alias_taken",
   "all_channels_off",
   "allocation_mismatch",
+  "already_acknowledged",
   "already_applied",
   "already_cancelled",
   "already_decided",
@@ -194,6 +195,7 @@ export const API_ERROR_CODES = [
   "same_plan",
   "same_reviewer",
   "scope_required",
+  "self_acknowledge",
   "self_approval",
   "self_role",
   "seller_not_verified",
@@ -2444,6 +2446,20 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     {
       status: 403,
       code: "owner_required",
+    },
+  ],
+  "POST /api/sync/flags/{flag_id}/acknowledge": [
+    {
+      status: 403,
+      code: "permission_denied",
+    },
+    {
+      status: 403,
+      code: "self_acknowledge",
+    },
+    {
+      status: 409,
+      code: "already_acknowledged",
     },
   ],
   "POST /api/sync/push": [

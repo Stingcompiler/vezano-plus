@@ -161,6 +161,8 @@ export const ROUTES: readonly Row[] = [
   exact("/org/audit"),
   exact("/org/branches"),
   exact("/org/devices"),
+  // ORG-12 «عمليات فوق الصلاحية» (0005 §٢٩٧) — من «قرارات تنتظرك» في الرئيسية
+  exact("/org/flags"),
   exact("/org/roles"),
   exact("/org/settings"),
   exact("/org/subscription/expiry"),
