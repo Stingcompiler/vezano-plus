@@ -26,11 +26,39 @@ const LABEL: Record<RowSync, string> = {
   reversed: tx(T, "مؤكد خادمياً"),
 };
 
+type BankState = "" | "pending" | "matched" | "not_arrived";
+
 interface Detail {
   readonly sale: LocalSale;
   readonly sync: RowSync;
   readonly source: "local" | "server";
+  /** وضع التحويل وسبب الخصم من الخادم (S-07، S-15؛ 0005 §٢٩٦). */
+  readonly bankState?: BankState;
+  readonly bankReference?: string;
+  readonly lostReason?: string;
+  readonly discountReason?: string;
 }
+
+interface ServerExtra {
+  readonly sync_state?: "synced" | "reversed";
+  readonly bank_state?: BankState;
+  readonly bank_reference?: string;
+  readonly discount_reason?: string;
+  readonly payments?: readonly { readonly method: string; readonly not_arrived_reason?: string }[];
+}
+
+const extra = (b: ServerExtra) => ({
+  bankState: b.bank_state ?? "",
+  bankReference: b.bank_reference ?? "",
+  discountReason: b.discount_reason ?? "",
+  lostReason: b.payments?.find((p) => p.method === "bank")?.not_arrived_reason ?? "",
+});
+
+const BANK_LABEL: Record<Exclude<BankState, "">, string> = {
+  pending: tx(T, "ينتظر المطابقة"),
+  matched: tx(T, "مطابق"),
+  not_arrived: tx(T, "لم يصل"),
+};
 
 function M({ children }: { children: string }) {
   return <Text style={{ fontFamily: FONT.monoMedium, writingDirection: "ltr" }}>{children}</Text>;
@@ -65,9 +93,14 @@ export default function InvoiceDetail() {
           const { data, response } = await api.GET("/api/sales/{sale_id}", {
             params: { path: { sale_id: id } },
           });
-          const body = data as unknown as { sync_state?: string } | undefined;
-          if (response.ok && body?.sync_state === "reversed")
-            setDetail({ sale: local, sync: "reversed", source: "local" });
+          const body = data as unknown as ServerExtra | undefined;
+          if (response.ok && body)
+            setDetail({
+              sale: local,
+              sync: body.sync_state === "reversed" ? "reversed" : "synced",
+              source: "local",
+              ...extra(body),
+            });
         } catch {
           // بلا جواب يبقى المحلي كما هو
         }
@@ -77,13 +110,17 @@ export default function InvoiceDetail() {
         const { data, response } = await api.GET("/api/sales/{sale_id}", {
           params: { path: { sale_id: id } },
         });
-        const body = data as unknown as
-          (LocalSale & { sync_state?: "synced" | "reversed" }) | undefined;
+        const body = data as unknown as (LocalSale & ServerExtra) | undefined;
         if (!response.ok || !body) {
           setFailed(true);
           return setDetail(null);
         }
-        setDetail({ sale: body, sync: body.sync_state ?? "synced", source: "server" });
+        setDetail({
+          sale: body,
+          sync: body.sync_state ?? "synced",
+          source: "server",
+          ...extra(body),
+        });
       } catch {
         setFailed(true);
         setDetail(null);
@@ -133,6 +170,32 @@ export default function InvoiceDetail() {
           title={tx(T, "العميل")}
           trailing={<AppText>{s.party_name || tx(T, "نقدي")}</AppText>}
         />
+        <ListRow title={tx(T, "نقداً")} trailing={<M>{formatMinorShort(s.cash_minor)}</M>} />
+        <ListRow title={tx(T, "تحويل")} trailing={<M>{formatMinorShort(s.bank_minor)}</M>} />
+        <ListRow title={tx(T, "آجل")} trailing={<M>{formatMinorShort(s.credit_minor)}</M>} />
+        {BigInt(s.discount_minor || "0") > 0n ? (
+          <ListRow
+            title={tx(T, "خصم")}
+            subtitle={detail.discountReason || undefined}
+            trailing={<M>{`−${formatMinorShort(s.discount_minor)}`}</M>}
+          />
+        ) : null}
+        {BigInt(s.bank_minor || "0") > 0n ? (
+          <ListRow
+            title={tx(T, "تحويل بنكي · المرجع")}
+            subtitle={
+              detail.bankState
+                ? [
+                    BANK_LABEL[detail.bankState],
+                    detail.bankState === "not_arrived" ? detail.lostReason : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : undefined
+            }
+            trailing={<M>{detail.bankReference || s.bank_reference || "—"}</M>}
+          />
+        ) : null}
         {detail.source === "local" && localDateSuspect(s) ? (
           <ListRow title={tx(T, "تاريخ مشكوك فيه")} trailing={<M>{s.business_date}</M>} />
         ) : null}

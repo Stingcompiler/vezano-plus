@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
@@ -49,9 +50,35 @@ def _scope(v: home.Viewer, *, all_branches: bool) -> duplicates.ListScope:
     return duplicates.ListScope(branch_ids=branch_ids, device_id=v.device.id if v.device else None)
 
 
+#: أطول مدى مخصّص في قائمة الفواتير — للأطول «تقرير المبيعات»
+CUSTOM_RANGE_MAX_DAYS = 366
+
+
+def _day_start(d: date) -> datetime:
+    return timezone.make_aware(datetime(d.year, d.month, d.day))
+
+
+def _custom_range(raw_from: str, raw_to: str) -> tuple[date, date] | list[dict[str, str]]:
+    """«مدى مخصّص» (S-15): من وإلى شاملين بيوم المنشأة، النهاية بعد البداية وبحدّ سنة."""
+    start, end = parse_date(raw_from or ""), parse_date(raw_to or "")
+    errors: list[dict[str, str]] = []
+    if start is None:
+        errors.append({"field": "from", "code": "invalid"})
+    if end is None:
+        errors.append({"field": "to", "code": "invalid"})
+    if start is None or end is None:
+        return errors
+    if end < start:
+        return [{"field": "to", "code": "before_start"}]
+    if (end - start).days >= CUSTOM_RANGE_MAX_DAYS:
+        return [{"field": "to", "code": "too_long"}]
+    return start, end
+
+
 class SalesListView(APIView):
-    """POS-09: الفواتير في مدى (اليوم/الأسبوع) بنطاق المشاهد؛ المجاميع لمن يرى المال (REP-01
-    بصلاحيته) — والقائمة قائمة مراجعة لحظية لا تقرير أداء."""
+    """POS-09: الفواتير في مدى (اليوم/الأسبوع/مخصّص) بنطاق المشاهد؛ المجاميع لمن يرى المال (REP-01
+    بصلاحيته) — والقائمة قائمة مراجعة لحظية لا تقرير أداء. البحث `q` برقم الفاتورة أو اسم العميل
+    في كل التواريخ، أو في المدى المخصّص إن اختير (S-15؛ 0005 §٢٩٦)."""
 
     permission_classes = (IsAuthenticated,)
 
@@ -59,15 +86,32 @@ class SalesListView(APIView):
         parameters=[
             OpenApiParameter("range", str, OpenApiParameter.QUERY, required=False),
             OpenApiParameter("branch", str, OpenApiParameter.QUERY, required=False),
+            OpenApiParameter("from", str, OpenApiParameter.QUERY, required=False),
+            OpenApiParameter("to", str, OpenApiParameter.QUERY, required=False),
+            OpenApiParameter("q", str, OpenApiParameter.QUERY, required=False),
         ],
-        responses={200: None, 403: None},
+        responses={200: None, 400: None, 403: None},
     )
     def get(self, request: Request) -> Response:
         tid = _tenant(request.auth)
         if tid is None:
             return Response({"detail": "tenant_session_required"}, status=status.HTTP_403_FORBIDDEN)
         rng = str(request.query_params.get("range", "today"))
+        if rng not in ("today", "week", "custom"):
+            rng = "today"
         want_all = str(request.query_params.get("branch", "mine")) == "all"
+        q = str(request.query_params.get("q", "") or "").strip()[:100]
+        span: tuple[date, date] | None = None
+        if rng == "custom":
+            parsed = _custom_range(
+                str(request.query_params.get("from", "")), str(request.query_params.get("to", ""))
+            )
+            if isinstance(parsed, list):
+                return Response(
+                    {"detail": "validation_error", "errors": parsed},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            span = parsed
         with tenant_context(tid):
             v = _viewer(request)
             if want_all and not v.is_owner:
@@ -75,9 +119,16 @@ class SalesListView(APIView):
             scope = _scope(v, all_branches=want_all)
             now = timezone.now()
             today = timezone.localdate()
-            start_day = timezone.make_aware(datetime(today.year, today.month, today.day))
-            since = start_day - timedelta(days=6) if rng == "week" else start_day
-            rows = duplicates.list_sales(scope, since=since)
+            start_day = _day_start(today)
+            since: datetime | None
+            until: datetime | None = None
+            if span is not None:
+                since, until = _day_start(span[0]), _day_start(span[1]) + timedelta(days=1)
+            elif q:
+                since = None
+            else:
+                since = start_day - timedelta(days=6) if rng == "week" else start_day
+            rows = duplicates.list_sales(scope, since=since, until=until, q=q)
             live = [r for r in rows if r["sync_state"] != "reversed"]
             last = duplicates.last_sale_at(scope)
             return Response(
@@ -94,7 +145,10 @@ class SalesListView(APIView):
                         {"id": str(b.id), "name": b.name} for b in Branch.objects.order_by("name")
                     ],
                     "as_of": now.isoformat(),
-                    "range": "week" if rng == "week" else "today",
+                    "range": rng,
+                    "from": span[0].isoformat() if span else "",
+                    "to": span[1].isoformat() if span else "",
+                    "q": q,
                     "rows": rows,
                     "totals": (
                         {
@@ -249,3 +303,75 @@ class DuplicateReportView(APIView):
                 {"id": str(rep.id), "reported_by_name": rep.reported_by_name},
                 status=status.HTTP_201_CREATED,
             )
+
+
+# ---------------------------------------------------------------- تحويلات البيع في PTY-10 (S-07)
+
+
+class _TransferDecisionView(APIView):
+    """قرار المالك في تحويل بيع من «تحويلات تنتظر المطابقة» (0005 §٢٩٦)."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def _decide(self, request: Request, payment_id: uuid.UUID, *, reason: str | None) -> Response:
+        from catalog.limits import FieldError, Rejected
+        from parties import services as party_services
+        from parties.models import Party
+        from sales import transfers
+        from sales.models import Payment
+
+        tid = _tenant(request.auth)
+        if tid is None:
+            return Response({"detail": "tenant_session_required"}, status=status.HTTP_403_FORBIDDEN)
+        with tenant_context(tid):
+            v = _viewer(request)
+            if not v.is_owner:
+                return Response({"detail": "owner_required"}, status=status.HTTP_403_FORBIDDEN)
+            payment = Payment.objects.filter(id=payment_id).select_related("sale").first()
+            if payment is None:
+                return Response({"detail": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+            try:
+                if reason is None:
+                    payment = transfers.match_payment(payment, actor=v.user)
+                else:
+                    payment = transfers.mark_not_arrived(payment, reason=reason, actor=v.user)
+            except transfers.TransferRejected as e:
+                return Response(
+                    Rejected([FieldError(e.field, e.code)]).as_response(),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            sale = payment.sale
+            party = Party.objects.filter(id=sale.party_id).first() if sale.party_id else None
+            return Response(
+                {
+                    "payment": transfers.payment_payload(payment),
+                    "sale_id": str(sale.id),
+                    "invoice_number": sale.invoice_number,
+                    "party": party_services.list_payload(party, with_balances=True)
+                    if party
+                    else None,
+                }
+            )
+
+
+class SalePaymentMatchView(_TransferDecisionView):
+    """«مطابق»: وصل تحويل البيع إلى الحساب — تأكيد بلا أثر على رقم."""
+
+    @extend_schema(request=None, responses={200: None, 400: None, 403: None, 404: None})
+    def post(self, request: Request, payment_id: uuid.UUID) -> Response:
+        return self._decide(request, payment_id, reason=None)
+
+
+class SalePaymentNotArrivedView(_TransferDecisionView):
+    """«لم يصل» بسبب: المبلغ دينٌ على عميل الفاتورة المسمّى، وإلا غير محصَّل معلَناً."""
+
+    class NotArrivedSerializer(serializers.Serializer[dict[str, Any]]):
+        reason = serializers.CharField(allow_blank=True, required=False, default="", max_length=300)
+
+    @extend_schema(
+        request=NotArrivedSerializer, responses={200: None, 400: None, 403: None, 404: None}
+    )
+    def post(self, request: Request, payment_id: uuid.UUID) -> Response:
+        ser = self.NotArrivedSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        return self._decide(request, payment_id, reason=str(ser.validated_data.get("reason", "")))

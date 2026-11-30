@@ -306,7 +306,7 @@ def apply_payment(
         amount_minor=amount,
         received_minor=int(payload["received_minor"]) if payload.get("received_minor") else None,
         change_minor=int(payload["change_minor"]) if payload.get("change_minor") else None,
-        reference=str(payload.get("reference", "") or ""),
+        reference=str(payload.get("reference", "") or "").strip(),
     )
     # مجاميع التسوية على الرأس (§٧.٤: النقد وحده يدخل الصندوق)
     field = {"cash": "cash_minor", "bank": "bank_minor", "credit": "credit_minor"}[method]

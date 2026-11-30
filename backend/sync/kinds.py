@@ -545,6 +545,19 @@ def _validate_payment(p: Payload) -> None:
     for n in ("received_minor", "change_minor"):
         if p.get(n) not in (None, ""):
             _money(p, n, unsigned=True)
+    # مرجع التحويل يُفحص في الخادم لا على الجهاز وحده (S-07؛ 0005 §٢٩٦): لازم وبطول الحقل. كل نسخة
+    # من الجهاز كانت تشترطه على الشاشة، فلا يُردّ بيع قديم بهذا الفحص. تكراره لا يردّ البيع — يُعلَن
+    # في «تحويلات تنتظر المطابقة» لأن البيع وقع والبضاعة خرجت.
+    if p["method"] == "bank":
+        ref = str(p.get("reference", "") or "").strip()
+        if not ref:
+            raise KindError("bank transfer requires reference")
+        if len(ref) > BANK_REFERENCE_MAX:
+            raise KindError("bank reference is too long")
+
+
+#: طول حقل المرجع في `sales.Payment` و`parties.PaymentReceipt`
+BANK_REFERENCE_MAX = 120
 
 
 PAYMENT = EntitySpec(
@@ -996,6 +1009,35 @@ register(
         },
         entities={
             GOODS_RECEIPT.entity: GOODS_RECEIPT,
+            GOODS_RECEIPT_LINE.entity: GOODS_RECEIPT_LINE,
+            STOCK_MOVEMENT.entity: STOCK_MOVEMENT,
+        },
+        validate_operation=_validate_stock_receipt_operation,
+        dependency_entities=("parties.PartyCreated",),
+    )
+)
+
+#: الإصدار ٢ (I-02، 0005 §٢٩٥): الاستلام يحمل أمر الشراء المفتوح الذي استُلم عليه (اختياري)، فيُربط
+#: مستند الشراء به وحده. الإصدار ١ باقٍ للأجهزة التي لم تُحدَّث بعد — حقوله وتجزئته كما كانت.
+GOODS_RECEIPT_V2 = EntitySpec(
+    entity="inventory.GoodsReceipt",
+    schema_version=2,
+    fields=(*GOODS_RECEIPT.fields, "purchase_order_id"),
+    required=GOODS_RECEIPT.required,
+    validate=_validate_goods_receipt,
+)
+
+register(
+    KindSpec(
+        kind="stock_receipt",
+        op_version=2,
+        members={
+            GOODS_RECEIPT_V2.entity: (1, 1),
+            GOODS_RECEIPT_LINE.entity: (1, None),
+            STOCK_MOVEMENT.entity: (1, None),
+        },
+        entities={
+            GOODS_RECEIPT_V2.entity: GOODS_RECEIPT_V2,
             GOODS_RECEIPT_LINE.entity: GOODS_RECEIPT_LINE,
             STOCK_MOVEMENT.entity: STOCK_MOVEMENT,
         },

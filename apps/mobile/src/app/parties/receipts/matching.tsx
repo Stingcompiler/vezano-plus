@@ -23,6 +23,10 @@ type State =
 
 interface Transfer {
   readonly id: string;
+  /** «sale» تحويل بيع (S-07؛ 0005 §٢٩٦) — غائب في ردّ ما قبل المرحلة ٣ = سند. */
+  readonly source?: "receipt" | "sale";
+  readonly sale_id?: string;
+  readonly reference_also_in?: readonly string[];
   readonly receipt_number: string;
   readonly kind: string;
   readonly party_id: string;
@@ -36,7 +40,11 @@ interface Transfer {
 
 interface Payload {
   readonly rows: readonly Transfer[];
-  readonly totals: { readonly count: number; readonly receipts_minor: string };
+  readonly totals: {
+    readonly count: number;
+    readonly receipts_minor: string;
+    readonly sales_minor?: string;
+  };
 }
 
 const NOT_ARRIVED = "لم يصل التحويل إلى الحساب";
@@ -62,7 +70,13 @@ export default function Matching() {
   const [open, setOpen] = useState("");
   const [reason, setReason] = useState<string>(tx(T, NOT_ARRIVED));
   const [attempted, setAttempted] = useState(false);
-  const [done, setDone] = useState<{ number: string; matched: boolean } | null>(null);
+  const [done, setDone] = useState<{
+    number: string;
+    matched: boolean;
+    sale: boolean;
+    debt: boolean;
+  } | null>(null);
+  const isSale = (t: Transfer) => t.source === "sale";
   const [actionError, setActionError] = useState(false);
 
   const load = useCallback(async () => {
@@ -99,14 +113,19 @@ export default function Matching() {
     setBusy(t.id);
     setActionError(false);
     try {
-      const { data: d, response } = await api.POST("/api/parties/receipts/{receipt_id}/match", {
-        params: { path: { receipt_id: t.id } },
-      });
+      // تحويل البيع يُطابَق في البيع، والسند في الأطراف — القائمة واحدة (0005 §٢٩٦)
+      const { data: d, response } = isSale(t)
+        ? await api.POST("/api/sales/payments/{payment_id}/match", {
+            params: { path: { payment_id: t.id } },
+          })
+        : await api.POST("/api/parties/receipts/{receipt_id}/match", {
+            params: { path: { receipt_id: t.id } },
+          });
       if (response.status === 403) setDenied(true);
       else if (!response.ok) setActionError(true);
       else {
         await keepParty(d);
-        setDone({ number: t.receipt_number, matched: true });
+        setDone({ number: t.receipt_number, matched: true, sale: isSale(t), debt: false });
       }
       await load();
     } catch {
@@ -123,15 +142,31 @@ export default function Matching() {
     setBusy(t.id);
     setActionError(false);
     try {
-      const { data: d, response } = await api.POST("/api/parties/receipts/{receipt_id}/correct", {
-        params: { path: { receipt_id: t.id } },
-        body: { kind: "reverse", reason, new_method: "", new_reference: "", new_amount_minor: "" },
-      });
+      const { data: d, response } = isSale(t)
+        ? await api.POST("/api/sales/payments/{payment_id}/not-arrived", {
+            params: { path: { payment_id: t.id } },
+            body: { reason },
+          })
+        : await api.POST("/api/parties/receipts/{receipt_id}/correct", {
+            params: { path: { receipt_id: t.id } },
+            body: {
+              kind: "reverse",
+              reason,
+              new_method: "",
+              new_reference: "",
+              new_amount_minor: "",
+            },
+          });
       if (response.status === 403) setDenied(true);
       else if (!response.ok) setActionError(true);
       else {
         await keepParty(d);
-        setDone({ number: t.receipt_number, matched: false });
+        setDone({
+          number: t.receipt_number,
+          matched: false,
+          sale: isSale(t),
+          debt: Boolean(t.party_id),
+        });
         setOpen("");
         setAttempted(false);
         setReason(tx(T, NOT_ARRIVED));
@@ -198,11 +233,23 @@ export default function Matching() {
       {done ? (
         <StateView
           state="success"
-          title={done.matched ? tx(T, "طوبق — نقص الدين") : tx(T, "سُجّل أنه لم يصل")}
+          title={
+            done.matched
+              ? done.sale
+                ? tx(T, "طوبق — وصل المال")
+                : tx(T, "طوبق — نقص الدين")
+              : tx(T, "سُجّل أنه لم يصل")
+          }
         >
           <AppText variant="secondary">
             <M>{done.number}</M>
-            {done.matched ? null : ` ${tx(T, "· عُكس السند ويبقى الدين كما هو.")}`}
+            {done.matched
+              ? null
+              : !done.sale
+                ? ` ${tx(T, "· عُكس السند ويبقى الدين كما هو.")}`
+                : done.debt
+                  ? ` ${tx(T, "· أُضيف المبلغ إلى ذمّة العميل.")}`
+                  : ` ${tx(T, "· المبلغ غير محصَّل.")}`}
           </AppText>
         </StateView>
       ) : null}
@@ -221,22 +268,49 @@ export default function Matching() {
           <AppText variant="note" muted>
             <M>{data.totals.count}</M> {tx(T, "سنداً · سداد ينتظر")}{" "}
             <M>{formatMinorShort(data.totals.receipts_minor)}</M>
+            {BigInt(data.totals.sales_minor ?? "0") > 0n ? (
+              <>
+                {" "}
+                {tx(T, "· بيع بالتحويل ينتظر")}{" "}
+                <M>{formatMinorShort(data.totals.sales_minor ?? "0")}</M>
+              </>
+            ) : null}
           </AppText>
           {data.rows.map((t) => (
             <Card key={t.id}>
               <PRow
-                title={t.party_name}
+                title={t.party_id ? t.party_name : tx(T, "نقدي")}
                 trailing={<M strong>{formatMinorShort(t.amount_minor)}</M>}
                 onPress={() =>
-                  router.push({ pathname: "/parties/[id]/statement", params: { id: t.party_id } })
+                  t.party_id
+                    ? router.push({
+                        pathname: "/parties/[id]/statement",
+                        params: { id: t.party_id },
+                      })
+                    : t.sale_id
+                      ? router.push({ pathname: "/pos/invoices/[id]", params: { id: t.sale_id } })
+                      : undefined
                 }
                 last
               />
-              <AppText variant="secondary" muted>
-                {t.kind === "receipt" ? tx(T, "سداد بتحويل") : tx(T, "ردّ مبلغ بتحويل")}{" "}
-                {tx(T, "· المرجع")} <M>{t.reference}</M> {tx(T, "· السند")}{" "}
-                <M>{t.receipt_number}</M>
-              </AppText>
+              {isSale(t) ? (
+                <AppText variant="secondary" muted>
+                  {tx(T, "بيع بالتحويل · المرجع")} <M>{t.reference}</M> {tx(T, "· الفاتورة")}{" "}
+                  <M>{t.receipt_number}</M>
+                </AppText>
+              ) : (
+                <AppText variant="secondary" muted>
+                  {t.kind === "receipt" ? tx(T, "سداد بتحويل") : tx(T, "ردّ مبلغ بتحويل")}{" "}
+                  {tx(T, "· المرجع")} <M>{t.reference}</M> {tx(T, "· السند")}{" "}
+                  <M>{t.receipt_number}</M>
+                </AppText>
+              )}
+              {t.reference_also_in?.length ? (
+                <AppText variant="note">
+                  {tx(T, "⚠ المرجع نفسه في")} <M>{t.reference_also_in.join(" · ")}</M>{" "}
+                  {tx(T, "— تحقّق من كشف البنك.")}
+                </AppText>
+              ) : null}
               <AppText variant="secondary" muted>
                 <Day iso={t.occurred_at} now={now} /> <M>{hhmm(t.occurred_at)}</M>
                 {t.user_name ? ` ${tx(T, "· سجّله")} ${t.user_name}` : ""}
@@ -252,7 +326,11 @@ export default function Matching() {
                     required
                   />
                   <AppText variant="note" muted>
-                    {tx(T, "يُعكس السند بمستند تصحيح ويبقى الدين كما هو.")}
+                    {!isSale(t)
+                      ? tx(T, "يُعكس السند بمستند تصحيح ويبقى الدين كما هو.")
+                      : t.party_id
+                        ? `${tx(T, "يُضاف المبلغ إلى ذمّة")} ${t.party_name}.`
+                        : tx(T, "بلا عميل مسمّى: يُسجَّل المبلغ غير محصَّل.")}
                   </AppText>
                   <Stack>
                     <Button

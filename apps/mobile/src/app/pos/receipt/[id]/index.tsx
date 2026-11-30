@@ -1,6 +1,12 @@
 import { type StoredOperation } from "@sting/platform";
 import { readLastPush, pushPending } from "@sting/app-core";
-import { type LocalSale, readSale, readSalePrints, recordSalePrint } from "@sting/sync-core";
+import {
+  type LocalSale,
+  readSale,
+  readSalePrints,
+  readShift,
+  recordSalePrint,
+} from "@sting/sync-core";
 import { hhmm } from "@sting/app-core";
 import { tx } from "@sting/texts";
 import {
@@ -39,6 +45,7 @@ export default function Receipt() {
   const [prints, setPrints] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
   const [shop, setShop] = useState("");
+  const [branchName, setBranchName] = useState("");
 
   const load = useCallback(async () => {
     const storage = await getStorage();
@@ -47,6 +54,7 @@ export default function Receipt() {
     if (s) {
       setOp(await storage.read((t) => t.getOperation(s.operation_id)));
       setPrints(await readSalePrints(storage, s.id));
+      setBranchName((await readShift(storage, s.shift_id))?.branch_name ?? "");
     }
     const home = await storage.read((t) => t.getMeta("home.cache"));
     if (home)
@@ -81,7 +89,7 @@ export default function Receipt() {
     );
 
   const html = (copy: boolean) =>
-    receiptHtml({ shop, sale, copy, localOnly: opState !== "synced" });
+    receiptHtml({ shop, sale, copy, localOnly: opState !== "synced", branchName });
   const print = async () => {
     const ok = await printReceipt(html(prints.length > 0));
     if (!ok) return setFailed(true);
@@ -146,7 +154,7 @@ export default function Receipt() {
       ) : null}
 
       <GroupedList title={`${tx(T, "الفاتورة")} ${sale.invoice_number}`}>
-        {receiptLines(sale).map((l, i, all) => (
+        {receiptLines(sale, { branchName }).map((l, i, all) => (
           <ListRow
             key={`${l.label}-${i}`}
             title={l.label}

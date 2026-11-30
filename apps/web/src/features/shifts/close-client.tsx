@@ -10,6 +10,7 @@ import {
   readReceiptCashRows,
   readReturnCashRows,
   readSaleCashRows,
+  readShiftTransfers,
 } from "@sting/sync-core";
 import {
   Button,
@@ -87,6 +88,8 @@ export function CloseShiftClient() {
   const [synced, setSynced] = useState(false);
   const [pendingCard, setPendingCard] = useState<PendingCard | null>(null);
   const [busy, setBusy] = useState(false);
+  // مجموع تحويلات الوردية بجانب النقد (S-07؛ 0005 §٢٩٦) — لا يدخل المتوقَّع ولا يكشفه
+  const [transfers, setTransfers] = useState<bigint | null>(null);
   const opIds = useRef({ operationId: "", countId: "", closeId: "" });
   const inputs = useRef<Record<string, HTMLInputElement | null>>({});
   const appRef = useRef(app);
@@ -108,6 +111,7 @@ export function CloseShiftClient() {
       const storage = getStorage();
       const s = await readOpenShift(storage);
       setShift(s);
+      if (s) setTransfers((await readShiftTransfers(storage, s.id)).totalMinor);
       setCtx(await readShiftContext(storage, app));
     })();
   }, [app.tokens, app.expired, router]);
@@ -262,6 +266,13 @@ export function CloseShiftClient() {
                 <div className="shift-hidden">
                   <strong>المتوقَّع محجوب.</strong> يظهر بعد تأكيد العدّ، ومعه الفارق.
                 </div>
+                {transfers !== null ? (
+                  <p className="cat-saving__note" data-testid="shift-transfers">
+                    <strong>تحويلات الوردية</strong>{" "}
+                    <span className="sting-mono">{formatMinor(transfers.toString())}</span> · خارج
+                    الدرج — تُطابَق من كشف البنك.
+                  </p>
+                ) : null}
                 <div className="cat-form__actions">
                   <Button onClick={() => void confirm()} loading={busy} financial>
                     أكّد العدّ واعرض الفارق
@@ -321,6 +332,14 @@ export function CloseShiftClient() {
                       {variance === null ? "—" : formatMinor(variance)}
                     </div>
                   </div>
+                  {transfers !== null ? (
+                    <div className="cat-counter">
+                      <div className="cat-counter__k">تحويلات الوردية</div>
+                      <div className="cat-counter__v sting-mono">
+                        {formatMinor(transfers.toString())}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
                 <p className="cat-saving__note">
                   {variance === null ? (

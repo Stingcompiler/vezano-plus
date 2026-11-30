@@ -703,9 +703,50 @@ def match_receipt(receipt: PaymentReceipt, *, actor: User) -> PaymentReceipt:
     return receipt
 
 
+#: صفوف تحويلات من وحدات أخرى تنتظر المطابقة مع السندات (تحويلات البيع — 0005 §٢٩٦). كل صف بحقول
+#: صف السند نفسها و`source` يسمّي مصدره.
+UNMATCHED_TRANSFER_PROVIDERS: list[Callable[[], list[dict[str, Any]]]] = []
+#: أين استُعمل كل مرجع تحويل: refs → [(المرجع، رقم المستند، معرّف الصف)] — لكشف المكرّر عبر الوحدات
+BANK_REFERENCE_PROVIDERS: list[Callable[[set[str]], list[tuple[str, str, str]]]] = []
+
+
+def _receipt_references(refs: set[str]) -> list[tuple[str, str, str]]:
+    """مراجع سندات القبض والردّ بتحويل (الأصلية والمصحَّحة) — سند الصرف خارجها كما في القائمة."""
+    out: list[tuple[str, str, str]] = [
+        (r.reference, r.receipt_number, str(r.id))
+        for r in PaymentReceipt.objects.filter(method="bank", reference__in=refs).exclude(
+            kind="payment"
+        )
+    ]
+    for c in ReceiptCorrection.objects.filter(
+        kind="method", new_method="bank", new_reference__in=refs
+    ).select_related("receipt"):
+        out.append((c.new_reference, c.receipt.receipt_number, str(c.receipt_id)))
+    return out
+
+
+BANK_REFERENCE_PROVIDERS.append(_receipt_references)
+
+
+def reference_duplicates(rows: list[dict[str, Any]]) -> None:
+    """يضع في كل صف `reference_also_in`: أرقام مستندات أخرى بالمرجع نفسه (ACC-15 في الخادم عبر
+    البيع والسندات — 0005 §٢٩٦). المكرّر لا يُردّ: يُعلَن ليتحقق المالك من كشف البنك."""
+    refs = {r["reference"] for r in rows if r["reference"]}
+    used: dict[str, set[tuple[str, str]]] = {}
+    if refs:
+        for provider in BANK_REFERENCE_PROVIDERS:
+            for ref, number, row_id in provider(refs):
+                used.setdefault(ref, set()).add((number, row_id))
+    for r in rows:
+        r["reference_also_in"] = sorted(
+            {n for n, rid in used.get(r["reference"], set()) if rid != r["id"]}
+        )
+
+
 def unmatched_transfers() -> dict[str, Any]:
     """«تحويلات تنتظر المطابقة» (المرحلة ٤ من مراجعة الأطراف — 0005 §٢٨٦؛ G-04): كل سند قبض أو ردّ
-    وسيلته الفعلية تحويل بنكي، لم يُطابَق ولم يُعكس. سند الصرف للمورد خارجها لأن أثره فوري."""
+    وسيلته الفعلية تحويل بنكي، لم يُطابَق ولم يُعكس. سند الصرف للمورد خارجها لأن أثره فوري.
+    ومعها تحويلات البيع من مزوّدي الوحدات (S-07 — 0005 §٢٩٦)، مرتّبة بالوقت."""
 
     branches = {b.id: b.name for b in Branch.objects.all()}
     rows: list[dict[str, Any]] = []
@@ -726,6 +767,7 @@ def unmatched_transfers() -> dict[str, Any]:
         rows.append(
             {
                 "id": str(r.id),
+                "source": "receipt",
                 "receipt_number": r.receipt_number,
                 "kind": r.kind,
                 "party_id": str(r.party_id),
@@ -738,9 +780,20 @@ def unmatched_transfers() -> dict[str, Any]:
                 "branch_name": branches.get(r.branch_id, ""),
             }
         )
+    sales_total = 0
+    for provider in UNMATCHED_TRANSFER_PROVIDERS:
+        for row in provider():
+            sales_total += int(row["amount_minor"])
+            rows.append(row)
+    rows.sort(key=lambda x: (x["occurred_at"], x["receipt_number"]))
+    reference_duplicates(rows)
     return {
         "rows": rows,
-        "totals": {"count": len(rows), "receipts_minor": str(total)},
+        "totals": {
+            "count": len(rows),
+            "receipts_minor": str(total),
+            "sales_minor": str(sales_total),
+        },
         "computed_at": _iso(timezone.now()),
     }
 

@@ -8,6 +8,7 @@ import {
   readReturnCashRows,
   readSaleCashRows,
   readShiftCash,
+  readShiftTransfers,
 } from "@sting/sync-core";
 import { tx } from "@sting/texts";
 import {
@@ -55,8 +56,14 @@ export default function CloseShift() {
   const [busy, setBusy] = useState(false);
   const ids = useRef({ operationId: newId(), countId: newId(), closeId: newId() });
 
+  // مجموع تحويلات الوردية بجانب النقد (S-07؛ 0005 §٢٩٦) — لا يدخل المتوقَّع ولا يكشفه
+  const [transfers, setTransfers] = useState<bigint | null>(null);
   useEffect(() => {
-    void getStorage().then((s) => readOpenShift(s).then(setShift));
+    void getStorage().then(async (s) => {
+      const open = await readOpenShift(s);
+      setShift(open);
+      if (open) setTransfers((await readShiftTransfers(s, open.id)).totalMinor);
+    });
   }, []);
   useEffect(() => {
     if (shift === null) router.replace("/shifts/open");
@@ -161,8 +168,15 @@ export default function CloseShift() {
                 </AppText>
               )
             }
-            last
+            last={transfers === null}
           />
+          {transfers !== null ? (
+            <ListRow
+              title={tx(T, "تحويلات الوردية")}
+              trailing={<M>{formatMinorShort(transfers.toString())}</M>}
+              last
+            />
+          ) : null}
         </GroupedList>
         <Button
           label={tx(T, "افتح وردية جديدة")}
@@ -220,6 +234,12 @@ export default function CloseShift() {
           <M>{formatMinorShort(countedMinor.toString())}</M>
         )}
       </AppText>
+      {transfers !== null ? (
+        <AppText variant="note" muted style={{ marginBottom: SPACE["2"] }}>
+          {tx(T, "تحويلات الوردية")} <M>{formatMinorShort(transfers.toString())}</M>{" "}
+          {tx(T, "· خارج الدرج — تُطابَق من كشف البنك.")}
+        </AppText>
+      ) : null}
       <Button
         label={tx(T, "أكّد العدّ واعرض الفارق")}
         financial

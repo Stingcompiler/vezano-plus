@@ -2,6 +2,7 @@ import { formatMinorShort, formatQty, pushPending } from "@sting/app-core";
 import {
   decidePermission,
   EMPTY_RETURN_HISTORY,
+  type LocalReturn,
   type LocalSale,
   type LocalShift,
   readOpenShift,
@@ -33,6 +34,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { newId } from "@/lib/crypto";
+import { printReceipt, returnDocHtml } from "@/lib/receipt-print";
 import { type ShiftContext, readShiftContext, today } from "@/lib/pos";
 import { useSession } from "@/lib/session";
 import { getStorage } from "@/lib/storage";
@@ -75,6 +77,10 @@ export default function Return() {
   const [phase, setPhase] = useState<"idle" | "saving" | "saved">("idle");
   const [push, setPush] = useState<"none" | "synced" | "pending" | "failed">("none");
   const [saved, setSaved] = useState<{ number: string; total: string; cash: string } | null>(null);
+  // وثيقة المرتجع المطبوعة (S-16؛ 0005 §٢٩٦)
+  const [doc, setDoc] = useState<LocalReturn | null>(null);
+  const [printed, setPrinted] = useState(false);
+  const [printFailed, setPrintFailed] = useState(false);
   const [over, setOver] = useState(false);
   const ids = useRef<{
     operationId: string;
@@ -205,6 +211,7 @@ export default function Return() {
       memberIds: { lines: ids.current.lines, movements: ids.current.movements },
     });
     setSaved({ number: ret.return_number, total: ret.total_minor, cash: ret.cash_minor });
+    setDoc(ret);
     try {
       const out = await pushPending({ api, storage, requestId: newId });
       setPush(
@@ -245,6 +252,36 @@ export default function Return() {
             <AppText variant="note">{tx(T, "محفوظ محلياً، والنقد خرج من الصندوق فعلاً.")}</AppText>
           ) : null}
         </StateView>
+        {printFailed ? (
+          <StateView state="validation_error" title={tx(T, "حُفظ المرتجع — لم تتم الطباعة")} />
+        ) : null}
+        {doc ? (
+          <Button
+            label={printed ? tx(T, "إعادة طباعة نسخة") : tx(T, "طباعة وثيقة المرتجع")}
+            variant="secondary"
+            onPress={() =>
+              void (async () => {
+                const storage = await getStorage();
+                const home = await storage.read((t) => t.getMeta("home.cache"));
+                const shop = home
+                  ? ((JSON.parse(home) as { summary?: { tenant_name?: string } }).summary
+                      ?.tenant_name ?? "")
+                  : "";
+                const ok = await printReceipt(
+                  returnDocHtml({
+                    shop,
+                    ret: doc,
+                    branchName: shift?.branch_name ?? "",
+                    copy: printed,
+                    localOnly: push !== "synced",
+                  }),
+                );
+                setPrintFailed(!ok);
+                if (ok) setPrinted(true);
+              })()
+            }
+          />
+        ) : null}
         <Button label={tx(T, "بيع جديد")} financial onPress={() => router.replace("/pos")} />
       </Screen>
     );

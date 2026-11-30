@@ -3,6 +3,7 @@
 import {
   decidePermission,
   EMPTY_RETURN_HISTORY,
+  type LocalReturn,
   type LocalSale,
   type LocalShift,
   readOpenShift,
@@ -22,7 +23,11 @@ import {
   formatQty,
   Frame,
   Notice,
+  PrintDoc,
+  printDocument,
   RadioGroupField,
+  Receipt,
+  type ReceiptLine,
   SyncIndicator,
   Table,
 } from "@sting/ui-web";
@@ -35,6 +40,10 @@ import "@/features/catalog/catalog.css";
 import "@/features/pos/pos.css";
 import "@/features/shifts/shifts.css";
 import { hhmm } from "@/features/home/format";
+import { readHomeCache } from "@/features/home/home-cache";
+import { recordPrintFailure } from "@/lib/diagnostics";
+import { docTitle } from "@/lib/print/doc-title";
+import { printReceiptOnDevice } from "@/lib/print/printers";
 import { type ShiftContext, readShiftContext } from "@/features/shifts/context";
 import { api } from "@/lib/api";
 import { useApp } from "@/lib/app-context";
@@ -47,6 +56,44 @@ import { today } from "./use-sale";
 
 type State =
   "ready" | "partial" | "validation_error" | "permission_denied" | "saved_local" | "success";
+
+/**
+ * وثيقة المرتجع المطبوعة (S-16؛ 0005 §٢٩٦): ورقة للزبون ومرجع لأي نزاع لاحق — من أي فاتورة، وما
+ * رُدّ بقيمته بعد خصم الفاتورة، وأين ذهب الردّ (نقداً، أو من الذمّة، أو تحويلاً)، ومن ردّه وأين.
+ */
+export function returnDocLines(ret: LocalReturn, who: { branchName?: string }): ReceiptLine[] {
+  const lines: ReceiptLine[] = [
+    { label: "من الفاتورة", value: ret.invoice_number, mono: true },
+    ...ret.lines.map((l) => ({
+      label: `${l.item_name} — ${trimQty(l.qty_milli, l.decimal_places)} ${unitDisplay(l.unit_code)}`,
+      value: formatMinor(l.line_total_minor),
+      mono: true,
+    })),
+    {
+      label: "قيمة المرتجع بعد خصم الفاتورة",
+      value: formatMinor(ret.total_minor),
+      mono: true,
+      strong: true,
+    },
+  ];
+  if (BigInt(ret.cash_minor) > 0n)
+    lines.push({ label: "رُدّ نقداً", value: formatMinor(ret.cash_minor), mono: true });
+  if (BigInt(ret.credit_minor) > 0n)
+    lines.push({
+      label: ret.party_name ? `خُصم من الذمّة — ${ret.party_name}` : "خُصم من الذمّة",
+      value: formatMinor(ret.credit_minor),
+      mono: true,
+    });
+  if (BigInt(ret.bank_minor ?? "0") > 0n)
+    lines.push({
+      label: "رُدّ تحويلاً بنكياً",
+      value: formatMinor(ret.bank_minor ?? "0"),
+      mono: true,
+    });
+  if (ret.user_name) lines.push({ label: "الكاشير", value: ret.user_name, mono: false });
+  if (who.branchName) lines.push({ label: "الفرع", value: who.branchName, mono: false });
+  return lines;
+}
 
 interface RowState {
   readonly line: LocalSale["lines"][number];
@@ -90,6 +137,10 @@ export function ReturnClient({ saleId }: { saleId: string }) {
     cash: string;
   } | null>(null);
   const [overTyped, setOverTyped] = useState<string | null>(null);
+  const [doc, setDoc] = useState<LocalReturn | null>(null);
+  const [shop, setShop] = useState("");
+  const [printed, setPrinted] = useState(false);
+  const [printFailed, setPrintFailed] = useState(false);
   const ids = useRef<{
     operationId: string;
     returnId: string;
@@ -241,6 +292,31 @@ export function ReturnClient({ saleId }: { saleId: string }) {
     setQty((m) => new Map(m).set(r.line.id, next));
   };
 
+  const printDoc = async () => {
+    if (!doc) return;
+    const branchName = shift?.branch_name ?? "";
+    const out = await printReceiptOnDevice({
+      shopName: shop || "—",
+      title: "مرتجع",
+      number: doc.return_number,
+      dateLabel: `${doc.business_date} ${hhmm(doc.occurred_at)}`,
+      lines: returnDocLines(doc, { branchName }).map((l) => ({
+        label: l.label,
+        value: l.value,
+        strong: l.strong,
+      })),
+      copy: printed,
+    });
+    if (out === "failed" || out === "unknown") {
+      setPrintFailed(true);
+      void recordPrintFailure();
+      return;
+    }
+    setPrintFailed(false);
+    if (out === "system") printDocument();
+    setPrinted(true);
+  };
+
   const commit = async () => {
     if (!sale || !shift || !ctx || phase !== "idle" || !active.length) return;
     if (exceeds || overCap || creditNoParty || unpriced || reversed) return;
@@ -270,6 +346,8 @@ export function ReturnClient({ saleId }: { saleId: string }) {
       occurredAt: new Date().toISOString(),
       memberIds: { lines: ids.current.lines, movements: ids.current.movements },
     });
+    setDoc(ret);
+    setShop((await readHomeCache())?.summary.tenant_name ?? "");
     setSaved({
       number: ret.return_number,
       total: ret.total_minor,
@@ -602,8 +680,36 @@ export function ReturnClient({ saleId }: { saleId: string }) {
                     n === 1 ? "عملية واحدة معلقة من هذا الجهاز" : `${n} عمليات معلقة من هذا الجهاز`
                   }
                 />
+                {printFailed ? (
+                  <Notice kind="warning" title="حُفظ المرتجع — لم تتم الطباعة">
+                    <p className="acc-lead">
+                      المرتجع <span className="sting-mono">{saved.number}</span> مسجَّل. المشكلة في
+                      الطابعة وحدها.
+                    </p>
+                  </Notice>
+                ) : null}
+                {doc ? (
+                  <PrintDoc title={docTitle("مرتجع", doc.return_number, shop)}>
+                    <Receipt
+                      shopName={shop || "—"}
+                      title="مرتجع"
+                      number={doc.return_number}
+                      dateLabel={`${doc.business_date} ${hhmm(doc.occurred_at)}`}
+                      lines={returnDocLines(doc, { branchName: shift?.branch_name ?? "" })}
+                      copy={printed}
+                      footer={push !== "synced" ? <span>محفوظ على الجهاز</span> : null}
+                    />
+                  </PrintDoc>
+                ) : null}
                 <div className="cat-form__actions">
-                  <Button onClick={() => router.push(`/pos/invoices/${saleId}`)} pos>
+                  <Button onClick={() => void printDoc()} pos>
+                    {printed ? "إعادة طباعة نسخة" : "طباعة وثيقة المرتجع"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => router.push(`/pos/invoices/${saleId}`)}
+                    pos
+                  >
                     الفاتورة
                   </Button>
                   <Button variant="secondary" onClick={() => router.push("/pos")} pos>
