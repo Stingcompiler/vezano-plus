@@ -26,6 +26,7 @@ from core.tenancy import require_tenant
 from sync.appliers import BusinessConflict, apply_member
 from sync.canonical import HASH_VERSION, CanonicalError, content_hash, members_hash
 from sync.counter import EpochMismatch, lock_and_reserve
+from sync.governance import govern, record_flags
 from sync.kinds import KindError, KindSpec, get_kind
 from sync.models import Member, Operation, QuarantinedOperation
 from sync.models_log import SyncLog
@@ -385,6 +386,9 @@ def _commit_operation_tx(
         ).exists()
         if taken:
             return OperationResult(str(op.operation_id), "conflicted", "member_already_owned")
+        # صلاحية دور المنفّذ في فرع الجهاز لحظة التنفيذ (0005 §٢٩٧): التجاوز يُقبل ويُوسم، وعمل
+        # المعطَّل بعد تعطيله يرفع BusinessConflict فيُحجر
+        gov = govern(tenant_id, scope_id, actor_user_id, op)
         state, first_seq = lock_and_reserve(
             tenant_id, len(op.members), expected_epoch=expected_epoch
         )
@@ -399,6 +403,9 @@ def _commit_operation_tx(
             hash_version=HASH_VERSION,
             sync_epoch=state.sync_epoch,
             server_seq=first_seq,
+            executor_user=gov.executor_id,
+            executor_role=gov.role_code,
+            executor_role_name=gov.role_name,
         )
         receipts: list[MemberReceipt] = []
         for offset, m in enumerate(sorted(op.members, key=lambda x: (x.entity, str(x.entity_id)))):
@@ -430,6 +437,7 @@ def _commit_operation_tx(
         order = {entity: i for i, entity in enumerate(spec.members)}
         for m in sorted(op.members, key=lambda x: (order.get(x.entity, 99), str(x.entity_id))):
             apply_member(tenant_id, device_id, actor_user_id, m.entity, m.entity_id, m.payload)
+        record_flags(tenant_id, device_id, operation, op, gov)
     # هنا فقط — بعد COMMIT الحقيقي — يُعاد ACK (بند ٩)
     return OperationResult(str(op.operation_id), "accepted", member_receipts=receipts)
 

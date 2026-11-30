@@ -183,6 +183,50 @@ def _approvals_decision(viewer: Viewer, out: dict[str, Any]) -> None:
     )
 
 
+def _flags_decision(viewer: Viewer, out: dict[str, Any]) -> None:
+    """«قرارات تنتظرك»: عمليات قُبلت من الأجهزة فوق صلاحية دور منفّذها (O-03؛ د-٢؛ 0005 §٢٩٧) —
+    لمن يحسم «مراجعة تعارض وحجر» (المالك دائماً)، حتى يطّلع عليها في ORG-12."""
+    from core.permissions import can
+
+    if not can(viewer, "conflict_review"):
+        return
+    from sync.governance import KIND_WORDS
+    from sync.models import OperationFlag
+
+    qs = OperationFlag.objects.filter(acknowledged_at__isnull=True).exclude(
+        executor_user=viewer.user.id
+    )
+    n = qs.count()
+    if not n:
+        return
+    first = qs.order_by("-occurred_at", "-created_at").first()
+    assert first is not None
+    amount = f" {money_short(first.amount_minor)}" if first.amount_minor else ""
+    out["decisions"].append(
+        {
+            "id": "operation_flags",
+            "title": (
+                f"عملية فوق صلاحية {first.executor_name} — تنتظر قرارك"
+                if n == 1
+                else counted(
+                    n,
+                    "",
+                    "عمليتان فوق الصلاحية تنتظران قرارك",
+                    "عمليات فوق الصلاحية تنتظر قرارك",
+                    "عملية فوق الصلاحية تنتظر قرارك",
+                )
+            ),
+            "detail": (
+                f"{KIND_WORDS.get(first.kind, first.kind)}{amount} من {first.executor_name}"
+                f" · {first.role_name or 'بلا دور في الفرع'}"
+            ),
+            "action": "راجع العمليات",
+            "href": "/org/flags",
+            "severity": "warn",
+        }
+    )
+
+
 def _market_decisions(viewer: Viewer, out: dict[str, Any]) -> None:
     """عروض أسعار من الموردين تنتظر قبول المشتري (الطلب ملك المشتري)."""
     if not viewer.can_see_finance:
@@ -206,6 +250,7 @@ def _market_decisions(viewer: Viewer, out: dict[str, Any]) -> None:
 
 HOME_PROVIDERS.append(_quarantine_decision)
 HOME_PROVIDERS.append(_approvals_decision)
+HOME_PROVIDERS.append(_flags_decision)
 HOME_PROVIDERS.append(_market_decisions)
 
 

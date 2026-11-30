@@ -19,8 +19,17 @@ from core import approvals, home
 from inventory import services as inventory_services
 from parties import services as party_services
 from parties.models import Party
+from sales import transfers  # noqa: F401 — يسجّل تحويلات البيع في PTY-10 (0005 §٢٩٦)
 from sales.duplicates import reversal_payload
-from sales.models import CreditOverride, DiscountOverride, Sale, SaleLine, SaleReturn, SaleReversal
+from sales.models import (
+    CreditOverride,
+    DiscountOverride,
+    Payment,
+    Sale,
+    SaleLine,
+    SaleReturn,
+    SaleReversal,
+)
 from sales.services import (
     DISCOUNT_USAGE_PROVIDERS,
     apply_credit_override,
@@ -174,7 +183,21 @@ def _party_credit(party: Party) -> int:
     )["c"]
     # المرتجع خصماً من الذمّة يخفّض الدين (§٧.٢: «مرتجع صالح لتخفيض دين 100 → دائن 100»)
     refunds = SaleReturn.objects.filter(party_id__in=ids).aggregate(c=Sum("credit_minor"))["c"]
-    return int(total or 0) - int(reversed_credit or 0) - int(refunds or 0)
+    return (
+        int(total or 0)
+        - int(reversed_credit or 0)
+        - int(refunds or 0)
+        + _not_arrived(Payment.objects.filter(sale__party_id__in=ids))
+    )
+
+
+def _not_arrived_qs(qs: Any) -> Any:
+    """تحويل بيع «لم يصل» على فاتورة غير ملغاة: دينٌ على عميلها (S-07؛ 0005 §٢٩٦)."""
+    return qs.filter(method="bank", not_arrived_at__isnull=False, sale__reversals__isnull=True)
+
+
+def _not_arrived(qs: Any) -> int:
+    return int(_not_arrived_qs(qs).aggregate(c=Sum("amount_minor"))["c"] or 0)
 
 
 def _party_last_sale(party: Party) -> datetime | None:
@@ -192,8 +215,13 @@ def _bulk_party_credit(ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
         Sale.objects.filter(party_id__in=ids, reversals__isnull=False), "party_id", "credit_minor"
     )
     refunds = sum_by(SaleReturn.objects.filter(party_id__in=ids), "party_id", "credit_minor")
-    keys = set(total) | set(rev) | set(refunds)
-    return {k: total.get(k, 0) - rev.get(k, 0) - refunds.get(k, 0) for k in keys}
+    lost = sum_by(
+        _not_arrived_qs(Payment.objects.filter(sale__party_id__in=ids)),
+        "sale__party_id",
+        "amount_minor",
+    )
+    keys = set(total) | set(rev) | set(refunds) | set(lost)
+    return {k: total.get(k, 0) - rev.get(k, 0) - refunds.get(k, 0) + lost.get(k, 0) for k in keys}
 
 
 def _bulk_last_sale(ids: list[uuid.UUID]) -> dict[uuid.UUID, datetime]:
@@ -343,6 +371,23 @@ def _statement_lines(party: Party) -> list[party_services.StatementLine]:
                     party_id=s.party_id,
                 )
             )
+    for p in _not_arrived_qs(Payment.objects.filter(sale__party_id__in=ids)).select_related("sale"):
+        out.append(
+            party_services.StatementLine(
+                doc=p.sale.invoice_number,
+                doc_id=str(p.sale_id),
+                kind="sale",
+                label="تحويل لم يصل",
+                occurred_at=p.not_arrived_at or p.sale.occurred_at,
+                business_date=timezone.localdate(p.not_arrived_at)
+                if p.not_arrived_at
+                else p.sale.business_date,
+                debit_minor=p.amount_minor,
+                credit_minor=0,
+                branch_id=p.sale.branch_id,
+                party_id=p.sale.party_id,
+            )
+        )
     for r in SaleReturn.objects.filter(party_id=party.id, credit_minor__gt=0).order_by(
         "occurred_at"
     ):

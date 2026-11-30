@@ -120,6 +120,8 @@ export interface LocalSale {
   readonly credit_minor: string;
   readonly received_minor: string;
   readonly change_minor: string;
+  /** مرجع التحويل كما كُتب (0005 §٢٩٦) — يُطبع على الإيصال؛ غائب في إسقاطات ما قبل المرحلة ٣. */
+  readonly bank_reference?: string | undefined;
   readonly lines: readonly {
     readonly id: string;
     readonly item_id: string;
@@ -273,6 +275,7 @@ export async function saveSaleLocally(
     };
     await tx.putOperation(fixed);
     const cash = input.payments.find((p) => p.method === "cash");
+    const bankRef = input.payments.find((p) => p.method === "bank")?.reference?.trim() ?? "";
     const sum = (method: SalePaymentMethod) =>
       input.payments
         .filter((p) => p.method === method)
@@ -296,6 +299,7 @@ export async function saveSaleLocally(
       credit_minor: sum("credit"),
       received_minor: cash?.receivedMinor ?? "",
       change_minor: cash?.changeMinor ?? "",
+      ...(bankRef ? { bank_reference: bankRef } : {}),
       lines: input.draft.lines.map((l, i) => ({
         id: input.memberIds.lines[i]!,
         item_id: l.item_id,
@@ -387,6 +391,35 @@ export async function readSaleCashRows(storage: StoragePort, shiftId: string): P
               ? "credit"
               : "bank",
     };
+  });
+}
+
+/**
+ * تحويلات الوردية (S-07؛ 0005 §٢٩٦): مجموع ما دُفع بتحويل في بيعها وسنداتها على هذا الجهاز — يُعرض
+ * عند الإقفال بجانب النقد ولا يدخل المتوقَّع في الدرج. ما لم يصل الجهاز من غيره لا يُحسب (السحب
+ * غير موصول — S-24).
+ */
+export async function readShiftTransfers(
+  storage: StoragePort,
+  shiftId: string,
+): Promise<{ readonly count: number; readonly totalMinor: bigint }> {
+  return storage.read(async (tx) => {
+    let count = 0;
+    let total = 0n;
+    for (const r of await tx.listProjections(SALE_PREFIX)) {
+      const s = r.value as unknown as LocalSale;
+      if (s.shift_id !== shiftId || BigInt(s.bank_minor) <= 0n) continue;
+      count += 1;
+      total += BigInt(s.bank_minor);
+    }
+    for (const r of await tx.listProjections(RECEIPT_PREFIX)) {
+      const rec = r.value as unknown as LocalReceipt;
+      // سداد العميل بتحويل وحده — الردّ والدفع للمورد صادران لا واردان
+      if (rec.shift_id !== shiftId || rec.method !== "bank" || rec.kind !== "receipt") continue;
+      count += 1;
+      total += BigInt(rec.amount_minor);
+    }
+    return { count, totalMinor: total };
   });
 }
 

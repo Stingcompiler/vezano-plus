@@ -541,7 +541,8 @@
     "type": "string",
     "enum": [
      "today",
-     "week"
+     "week",
+     "custom"
     ]
    }
   },

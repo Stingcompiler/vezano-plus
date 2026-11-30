@@ -35,6 +35,7 @@ export const ROUTES: readonly Row[] = [
   exact("/pos/pay"),
   exact("/pos/pay/credit", "/pos/pay-credit"),
   exact("/pos/pay/mixed", "/pos/pay-mixed"),
+  exact("/pos/pay/bank", "/pos/pay-bank"),
   exact("/pos/invoices"),
   exact("/pos/duplicates"),
   param("/pos/receipt/:id", (id) => `/pos/receipt/${id}`),
@@ -81,6 +82,11 @@ export const ROUTES: readonly Row[] = [
   param("/inventory/items/:id/damage", (id) => `/inventory/items/${id}/damage`),
   param("/inventory/count/:id/review", (id) => `/inventory/count/${id}/review`),
   param("/inventory/transfers/:id/receive", (id) => `/inventory/transfers/${id}/receive`),
+  // المرحلة ٢ من مراجعة المشتريات والمخزون (0005 §٢٩٥): الاستلامات والحجر وجلسات الجرد
+  exact("/inventory/receipts"),
+  param("/inventory/receipts/:id", (id) => `/inventory/receipts/${id}`),
+  param("/inventory/items/:id/quarantine", (id) => `/inventory/items/${id}/quarantine`),
+  exact("/inventory/count/sessions"),
   // مولَّدة من ملفات المسارات (M3–M6)
   exact("/account/sessions"),
   param("/catalog/:id", (id) => `/catalog/${id}`),
@@ -155,6 +161,8 @@ export const ROUTES: readonly Row[] = [
   exact("/org/audit"),
   exact("/org/branches"),
   exact("/org/devices"),
+  // ORG-12 «عمليات فوق الصلاحية» (0005 §٢٩٧) — من «قرارات تنتظرك» في الرئيسية
+  exact("/org/flags"),
   exact("/org/roles"),
   exact("/org/settings"),
   exact("/org/subscription/expiry"),

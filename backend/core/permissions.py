@@ -3,8 +3,8 @@
 كل موضع يقرّر «هل يحقّ لهذا الدور هذا الفعل؟» يسأل `can(viewer, key, amount)` هنا، لا قيماً ثابتة
 متفرّقة: خلية المصفوفة المحفوظة هي القرار، والافتراض المبذور هو قرارها للمنشآت التي لم تحرّرها.
 المالك مسموح له دائماً (عموده مقفل في المصفوفة). القرار نفسه يُرسَل للويب والجوال
-(`rules_payload`) فتعرض الشاشة ما يقرّره الخادم، ويُعاد استعماله عند رفع العمليات (المرحلة ٢:
-`can_in_branch` بدور منفّذ العملية في فرعها).
+(`rules_payload`) فتعرض الشاشة ما يقرّره الخادم، ويُعاد استعماله عند رفع العمليات
+(`sync/governance.py`، 0005 §٢٩٧: `can_in_branch` بدور منفّذ العملية في فرعها لحظة تنفيذها).
 
 القيم وأثرها:
 - «نعم» و«بلا حد»: مسموح بلا حدّ.
@@ -20,13 +20,14 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from core import org
 
 if TYPE_CHECKING:
     from core.home import Viewer
-    from core.models import User
+    from core.models import User, UserBranchAccess
 
 #: قيم تعني «مسموح بلا قيد»
 UNRESTRICTED = frozenset({"yes", "unlimited"})
@@ -34,7 +35,7 @@ UNRESTRICTED = frozenset({"yes", "unlimited"})
 
 @dataclass(frozen=True)
 class Decision:
-    """قرار واحد: هل يُسمح، ولماذا لا، وما الخلية التي قرّرت (للعرض وللوسم في المرحلة ٢)."""
+    """قرار واحد: هل يُسمح، ولماذا لا، وما الخلية التي قرّرت (للعرض ولوسم العملية المرفوعة)."""
 
     key: str
     allowed: bool
@@ -154,6 +155,23 @@ def can(
     )
 
 
+def access_in_branch(
+    user: User, branch_id: uuid.UUID, at: datetime | None = None
+) -> UserBranchAccess | None:
+    """تخويل المستخدم في فرع — الساري الآن، أو الساري لحظة `at` (عملية نُفّذت بلا اتصال ثم سُحب
+    الفرع بعدها: تُقاس بالدور الذي كان له حين نفّذها — 0005 §٢٩٧)."""
+    from django.db.models import Q
+
+    from core.models import UserBranchAccess
+
+    qs = UserBranchAccess.unscoped.filter(user=user, branch_id=branch_id).select_related("role")
+    if at is None:
+        qs = qs.filter(revoked_at__isnull=True)
+    else:
+        qs = qs.filter(Q(revoked_at__isnull=True) | Q(revoked_at__gt=at))
+    return qs.first()
+
+
 def can_in_branch(
     user: User | None,
     branch_id: uuid.UUID,
@@ -161,19 +179,15 @@ def can_in_branch(
     amount: int | None = None,
     *,
     method: str | None = None,
+    at: datetime | None = None,
 ) -> Decision:
-    """القرار بدور المستخدم في فرع بعينه — لعملية رُفعت من جهاز (البائع في فرع البيع)."""
-    from core.models import UserBranchAccess
-
+    """القرار بدور المستخدم في فرع بعينه — لعملية رُفعت من جهاز (البائع في فرع البيع). `at` وقت
+    التنفيذ: الدور الساري حينها لا الآن (0005 §٢٩٧)."""
     if user is None:
         return Decision(key, False, "role_forbidden")
     if user.is_owner:
         return _owner(key)
-    access = (
-        UserBranchAccess.unscoped.filter(user=user, branch_id=branch_id, revoked_at__isnull=True)
-        .select_related("role")
-        .first()
-    )
+    access = access_in_branch(user, branch_id, at)
     return decide(
         access.role.code if access else "",
         False,

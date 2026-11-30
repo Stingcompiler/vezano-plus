@@ -114,7 +114,10 @@ export function describeOperation(op: StoredOperation): OperationDescription {
       const credit = pays
         .filter((x) => x["method"] !== "cash" && x["method"] !== "bank")
         .reduce((a, x) => a + BigInt(str(x["amount_minor"]) || "0"), 0n);
-      const mode = credit > 0n ? (cash + bank > 0n ? "بيع مختلط" : "بيع آجل") : "بيع نقدي";
+      // التحويل وحده «بيع بالتحويل» لا «بيع نقدي» (S-07؛ 0005 §٢٩٦)
+      const used = [cash, bank, credit].filter((v) => v > 0n).length;
+      const mode =
+        used > 1 ? "بيع مختلط" : credit > 0n ? "بيع آجل" : bank > 0n ? "بيع بالتحويل" : "بيع نقدي";
       const parts: string[] = [];
       if (credit > 0n) parts.push(`يزيد الذمة ${minor(credit.toString())}`);
       if (cash > 0n) parts.push(`يدخل الصندوق ${minor(cash.toString())}`);

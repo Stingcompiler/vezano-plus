@@ -565,7 +565,7 @@ export function StatementClient({ partyId }: { partyId: string }) {
               caption="كشف الحساب"
               columns={columns}
               rows={rows}
-              rowKey={(r) => r.id}
+              rowKey={(r) => `${r.id}:${r.label}`}
               loading={state === "loading" && rows.length === 0 ? 3 : undefined}
               onOpenRow={openDoc}
             />

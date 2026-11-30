@@ -1,6 +1,6 @@
 /* مولَّد آلياً من backend/core/api_contract.json (pnpm --filter @sting/app-core generate) — لا يُحرَّر يدوياً. */
 
-/** كل رموز `detail` التي رُصدت من الخادم (234 رمزاً). */
+/** كل رموز `detail` التي رُصدت من الخادم (238 رمزاً). */
 export const API_ERROR_CODES = [
   "account_exists",
   "ack_dropped",
@@ -11,6 +11,7 @@ export const API_ERROR_CODES = [
   "alias_taken",
   "all_channels_off",
   "allocation_mismatch",
+  "already_acknowledged",
   "already_applied",
   "already_cancelled",
   "already_decided",
@@ -134,6 +135,7 @@ export const API_ERROR_CODES = [
   "not_supplier",
   "not_the_new_owner",
   "note_required",
+  "nothing_rejected",
   "nothing_to_cancel",
   "nothing_to_change",
   "notice_too_short",
@@ -180,6 +182,7 @@ export const API_ERROR_CODES = [
   "reference_required",
   "reference_used",
   "reject_reason_required",
+  "rejected_decided",
   "release_exists",
   "reply_required",
   "reply_too_long",
@@ -192,6 +195,7 @@ export const API_ERROR_CODES = [
   "same_plan",
   "same_reviewer",
   "scope_required",
+  "self_acknowledge",
   "self_approval",
   "self_role",
   "seller_not_verified",
@@ -317,6 +321,12 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     },
   ],
   "GET /api/inventory/purchasing/orders": [
+    {
+      status: 403,
+      code: "permission_denied",
+    },
+  ],
+  "GET /api/inventory/receipts": [
     {
       status: 403,
       code: "permission_denied",
@@ -649,6 +659,10 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     },
   ],
   "GET /api/sales": [
+    {
+      status: 400,
+      code: "validation_error",
+    },
     {
       status: 403,
       code: "owner_required",
@@ -1050,6 +1064,20 @@ export const API_ERRORS_BY_OPERATION: Readonly<
       code: "owner_required",
     },
   ],
+  "POST /api/inventory/items/{item_id}/quarantine": [
+    {
+      status: 400,
+      code: "validation_error",
+    },
+    {
+      status: 403,
+      code: "owner_required",
+    },
+    {
+      status: 403,
+      code: "permission_denied",
+    },
+  ],
   "POST /api/inventory/openings": [
     {
       status: 400,
@@ -1118,6 +1146,36 @@ export const API_ERRORS_BY_OPERATION: Readonly<
       code: "send_failed",
     },
   ],
+  "POST /api/inventory/purchasing/returns/{return_id}": [
+    {
+      status: 400,
+      code: "rejected_decided",
+    },
+  ],
+  "POST /api/inventory/purchasing/returns/{return_id}/rejected": [
+    {
+      status: 400,
+      code: "nothing_rejected",
+    },
+    {
+      status: 400,
+      code: "reason_required",
+    },
+    {
+      status: 400,
+      code: "rejected_decided",
+    },
+  ],
+  "POST /api/inventory/receipts/{receipt_id}/document": [
+    {
+      status: 403,
+      code: "permission_denied",
+    },
+    {
+      status: 404,
+      code: "not_found",
+    },
+  ],
   "POST /api/inventory/transfers/{transfer_id}/cancel": [
     {
       status: 400,
@@ -1126,6 +1184,16 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     {
       status: 403,
       code: "sender_required",
+    },
+  ],
+  "POST /api/inventory/transfers/{transfer_id}/settle": [
+    {
+      status: 400,
+      code: "validation_error",
+    },
+    {
+      status: 403,
+      code: "owner_required",
     },
   ],
   "POST /api/market/account/verification/submit": [
@@ -2280,6 +2348,26 @@ export const API_ERRORS_BY_OPERATION: Readonly<
       code: "sale_has_returns",
     },
   ],
+  "POST /api/sales/payments/{payment_id}/match": [
+    {
+      status: 400,
+      code: "validation_error",
+    },
+    {
+      status: 403,
+      code: "owner_required",
+    },
+    {
+      status: 404,
+      code: "not_found",
+    },
+  ],
+  "POST /api/sales/payments/{payment_id}/not-arrived": [
+    {
+      status: 400,
+      code: "validation_error",
+    },
+  ],
   "POST /api/shifts/{shift_id}/admin-close": [
     {
       status: 400,
@@ -2358,6 +2446,20 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     {
       status: 403,
       code: "owner_required",
+    },
+  ],
+  "POST /api/sync/flags/{flag_id}/acknowledge": [
+    {
+      status: 403,
+      code: "permission_denied",
+    },
+    {
+      status: 403,
+      code: "self_acknowledge",
+    },
+    {
+      status: 409,
+      code: "already_acknowledged",
     },
   ],
   "POST /api/sync/push": [

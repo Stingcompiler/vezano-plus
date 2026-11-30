@@ -52,6 +52,9 @@
   "GET /api/inventory/purchasing/orders": [
    "403:permission_denied"
   ],
+  "GET /api/inventory/receipts": [
+   "403:permission_denied"
+  ],
   "GET /api/inventory/transfers/{transfer_id}": [
    "404:not_found"
   ],
@@ -214,6 +217,7 @@
    "403:permission_denied"
   ],
   "GET /api/sales": [
+   "400:validation_error",
    "403:owner_required"
   ],
   "GET /api/sales/{sale_id}": [
@@ -393,6 +397,11 @@
    "400:validation_error",
    "403:owner_required"
   ],
+  "POST /api/inventory/items/{item_id}/quarantine": [
+   "400:validation_error",
+   "403:owner_required",
+   "403:permission_denied"
+  ],
   "POST /api/inventory/openings": [
    "400:validation_error"
   ],
@@ -419,9 +428,25 @@
    "400:reason_required",
    "400:send_failed"
   ],
+  "POST /api/inventory/purchasing/returns/{return_id}": [
+   "400:rejected_decided"
+  ],
+  "POST /api/inventory/purchasing/returns/{return_id}/rejected": [
+   "400:nothing_rejected",
+   "400:reason_required",
+   "400:rejected_decided"
+  ],
+  "POST /api/inventory/receipts/{receipt_id}/document": [
+   "403:permission_denied",
+   "404:not_found"
+  ],
   "POST /api/inventory/transfers/{transfer_id}/cancel": [
    "400:validation_error",
    "403:sender_required"
+  ],
+  "POST /api/inventory/transfers/{transfer_id}/settle": [
+   "400:validation_error",
+   "403:owner_required"
   ],
   "POST /api/market/account/verification/submit": [
    "400:checklist_incomplete"
@@ -850,6 +875,14 @@
    "403:manager_required",
    "409:sale_has_returns"
   ],
+  "POST /api/sales/payments/{payment_id}/match": [
+   "400:validation_error",
+   "403:owner_required",
+   "404:not_found"
+  ],
+  "POST /api/sales/payments/{payment_id}/not-arrived": [
+   "400:validation_error"
+  ],
   "POST /api/shifts/{shift_id}/admin-close": [
    "400:shift_closed",
    "400:validation_error",
@@ -878,6 +911,11 @@
   "POST /api/support/reports": [
    "400:payload_key_not_allowed",
    "403:owner_required"
+  ],
+  "POST /api/sync/flags/{flag_id}/acknowledge": [
+   "403:permission_denied",
+   "403:self_acknowledge",
+   "409:already_acknowledged"
   ],
   "POST /api/sync/push": [
    "401:session_revoked",
@@ -4610,6 +4648,76 @@
     "type": "object"
    }
   },
+  "GET /api/inventory/items/{item_id}/quarantine": {
+   "200": {
+    "additionalProperties": false,
+    "properties": {
+     "balance_milli": {
+      "type": "string"
+     },
+     "branch_id": {
+      "type": "string"
+     },
+     "can_release": {
+      "type": "boolean"
+     },
+     "can_return": {
+      "type": "boolean"
+     },
+     "documents": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "approved_at": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "number": {
+         "type": "string"
+        },
+        "supplier_name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "number",
+        "supplier_name",
+        "approved_at"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "item_id": {
+      "type": "string"
+     },
+     "item_name": {
+      "type": "string"
+     },
+     "quarantine_milli": {
+      "type": "string"
+     },
+     "write_off_cap_minor": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "item_id",
+     "item_name",
+     "branch_id",
+     "quarantine_milli",
+     "balance_milli",
+     "documents",
+     "can_release",
+     "can_return",
+     "write_off_cap_minor"
+    ],
+    "type": "object"
+   }
+  },
   "GET /api/inventory/openings": {
    "200": {
     "additionalProperties": false,
@@ -5149,6 +5257,7 @@
       "additionalProperties": {
        "type": "integer"
       },
+      "properties": {},
       "type": "object"
      },
      "returns": {
@@ -5183,6 +5292,9 @@
            "document_line_id": {
             "type": "string"
            },
+           "from_quarantine": {
+            "type": "boolean"
+           },
            "id": {
             "type": "string"
            },
@@ -5202,6 +5314,9 @@
             "type": "string"
            },
            "reason": {
+            "type": "string"
+           },
+           "rejected_qty_milli": {
             "type": "string"
            },
            "supplier_note": {
@@ -5230,7 +5345,9 @@
            "reason",
            "accepted_qty_milli",
            "supplier_note",
-           "line_no"
+           "line_no",
+           "from_quarantine",
+           "rejected_qty_milli"
           ],
           "type": "object"
          },
@@ -5239,7 +5356,19 @@
         "number": {
          "type": "string"
         },
+        "rejected_at": {
+         "type": "string"
+        },
+        "rejected_by_name": {
+         "type": "string"
+        },
+        "rejected_destination": {
+         "type": "string"
+        },
         "rejected_minor": {
+         "type": "string"
+        },
+        "rejected_reason": {
          "type": "string"
         },
         "responded_at": {
@@ -5276,7 +5405,11 @@
         "lines",
         "created_by_name",
         "created_at",
-        "responded_at"
+        "responded_at",
+        "rejected_destination",
+        "rejected_reason",
+        "rejected_by_name",
+        "rejected_at"
        ],
        "type": "object"
       },
@@ -5683,6 +5816,315 @@
     "type": "object"
    }
   },
+  "GET /api/inventory/receipts": {
+   "200": {
+    "additionalProperties": false,
+    "properties": {
+     "can_convert": {
+      "type": "boolean"
+     },
+     "receipts": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "branch_id": {
+         "type": "string"
+        },
+        "branch_name": {
+         "type": "string"
+        },
+        "can_convert": {
+         "type": "boolean"
+        },
+        "document": {
+         "anyOf": [
+          {
+           "additionalProperties": false,
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "number": {
+             "type": "string"
+            },
+            "status": {
+             "type": "string"
+            },
+            "status_label": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "id",
+            "number",
+            "status",
+            "status_label"
+           ],
+           "type": "object"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "id": {
+         "type": "string"
+        },
+        "lines": {
+         "items": {
+          "additionalProperties": false,
+          "properties": {
+           "base_qty_milli": {
+            "type": "string"
+           },
+           "factor_milli": {
+            "type": "string"
+           },
+           "id": {
+            "type": "string"
+           },
+           "item_id": {
+            "type": "string"
+           },
+           "item_name": {
+            "type": "string"
+           },
+           "qty_milli": {
+            "type": "string"
+           },
+           "unit_code": {
+            "type": "string"
+           },
+           "unit_cost_minor": {
+            "type": "string"
+           },
+           "unit_name": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "id",
+           "item_id",
+           "item_name",
+           "unit_code",
+           "unit_name",
+           "factor_milli",
+           "qty_milli",
+           "base_qty_milli",
+           "unit_cost_minor"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "occurred_at": {
+         "type": "string"
+        },
+        "order_id": {
+         "type": "string"
+        },
+        "order_number": {
+         "type": "string"
+        },
+        "party_id": {
+         "type": "string"
+        },
+        "receipt_number": {
+         "type": "string"
+        },
+        "reference": {
+         "type": "string"
+        },
+        "supplier_name": {
+         "type": "string"
+        },
+        "user_name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "receipt_number",
+        "branch_id",
+        "branch_name",
+        "supplier_name",
+        "party_id",
+        "reference",
+        "user_name",
+        "occurred_at",
+        "order_id",
+        "order_number",
+        "lines",
+        "document",
+        "can_convert"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "scope": {
+      "type": "string"
+     },
+     "unpriced_count": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "scope",
+     "unpriced_count",
+     "can_convert",
+     "receipts"
+    ],
+    "type": "object"
+   }
+  },
+  "GET /api/inventory/receipts/{receipt_id}": {
+   "200": {
+    "additionalProperties": false,
+    "properties": {
+     "receipt": {
+      "additionalProperties": false,
+      "properties": {
+       "branch_id": {
+        "type": "string"
+       },
+       "branch_name": {
+        "type": "string"
+       },
+       "can_convert": {
+        "type": "boolean"
+       },
+       "document": {
+        "anyOf": [
+         {
+          "additionalProperties": false,
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "number": {
+            "type": "string"
+           },
+           "status": {
+            "type": "string"
+           },
+           "status_label": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "id",
+           "number",
+           "status",
+           "status_label"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "id": {
+        "type": "string"
+       },
+       "lines": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "base_qty_milli": {
+           "type": "string"
+          },
+          "factor_milli": {
+           "type": "string"
+          },
+          "id": {
+           "type": "string"
+          },
+          "item_id": {
+           "type": "string"
+          },
+          "item_name": {
+           "type": "string"
+          },
+          "qty_milli": {
+           "type": "string"
+          },
+          "unit_code": {
+           "type": "string"
+          },
+          "unit_cost_minor": {
+           "type": "string"
+          },
+          "unit_name": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "item_id",
+          "item_name",
+          "unit_code",
+          "unit_name",
+          "factor_milli",
+          "qty_milli",
+          "base_qty_milli",
+          "unit_cost_minor"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "occurred_at": {
+        "type": "string"
+       },
+       "order_id": {
+        "type": "string"
+       },
+       "order_number": {
+        "type": "string"
+       },
+       "party_id": {
+        "type": "string"
+       },
+       "receipt_number": {
+        "type": "string"
+       },
+       "reference": {
+        "type": "string"
+       },
+       "supplier_name": {
+        "type": "string"
+       },
+       "user_name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "receipt_number",
+       "branch_id",
+       "branch_name",
+       "supplier_name",
+       "party_id",
+       "reference",
+       "user_name",
+       "occurred_at",
+       "order_id",
+       "order_number",
+       "lines",
+       "document",
+       "can_convert"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "receipt"
+    ],
+    "type": "object"
+   }
+  },
   "GET /api/inventory/transfers": {
    "200": {
     "additionalProperties": false,
@@ -5780,6 +6222,12 @@
            "received_base_milli": {
             "type": "string"
            },
+           "remaining_base_milli": {
+            "type": "string"
+           },
+           "settled_base_milli": {
+            "type": "string"
+           },
            "unit_name": {
             "type": "string"
            },
@@ -5796,7 +6244,9 @@
            "qty_milli",
            "base_qty_milli",
            "received_base_milli",
-           "value_minor"
+           "value_minor",
+           "settled_base_milli",
+           "remaining_base_milli"
           ],
           "type": "object"
          },
@@ -5815,6 +6265,21 @@
          "type": "string"
         },
         "sent_at": {
+         "type": "string"
+        },
+        "settled_at": {
+         "type": "string"
+        },
+        "settled_by_name": {
+         "type": "string"
+        },
+        "settled_reason": {
+         "type": "string"
+        },
+        "settlement": {
+         "type": "string"
+        },
+        "settlement_label": {
          "type": "string"
         },
         "status": {
@@ -5846,7 +6311,12 @@
         "in_transit_milli",
         "in_transit_value_minor",
         "line_count",
-        "lines"
+        "lines",
+        "settlement",
+        "settlement_label",
+        "settled_reason",
+        "settled_by_name",
+        "settled_at"
        ],
        "type": "object"
       },
@@ -5927,6 +6397,12 @@
           "received_base_milli": {
            "type": "string"
           },
+          "remaining_base_milli": {
+           "type": "string"
+          },
+          "settled_base_milli": {
+           "type": "string"
+          },
           "unit_name": {
            "type": "string"
           },
@@ -5943,7 +6419,9 @@
           "qty_milli",
           "base_qty_milli",
           "received_base_milli",
-          "value_minor"
+          "value_minor",
+          "settled_base_milli",
+          "remaining_base_milli"
          ],
          "type": "object"
         },
@@ -5962,6 +6440,21 @@
         "type": "string"
        },
        "sent_at": {
+        "type": "string"
+       },
+       "settled_at": {
+        "type": "string"
+       },
+       "settled_by_name": {
+        "type": "string"
+       },
+       "settled_reason": {
+        "type": "string"
+       },
+       "settlement": {
+        "type": "string"
+       },
+       "settlement_label": {
         "type": "string"
        },
        "status": {
@@ -5993,7 +6486,12 @@
        "in_transit_milli",
        "in_transit_value_minor",
        "line_count",
-       "lines"
+       "lines",
+       "settlement",
+       "settlement_label",
+       "settled_reason",
+       "settled_by_name",
+       "settled_at"
       ],
       "type": "object"
      }
@@ -16657,22 +17155,36 @@
         "reference": {
          "type": "string"
         },
+        "reference_also_in": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "sale_id": {
+         "type": "string"
+        },
+        "source": {
+         "type": "string"
+        },
         "user_name": {
          "type": "string"
         }
        },
        "required": [
-        "amount_minor",
-        "branch_name",
-        "business_date",
         "id",
+        "source",
+        "receipt_number",
         "kind",
-        "occurred_at",
         "party_id",
         "party_name",
-        "receipt_number",
+        "amount_minor",
         "reference",
-        "user_name"
+        "business_date",
+        "occurred_at",
+        "user_name",
+        "branch_name",
+        "reference_also_in"
        ],
        "type": "object"
       },
@@ -16686,19 +17198,23 @@
        },
        "receipts_minor": {
         "type": "string"
+       },
+       "sales_minor": {
+        "type": "string"
        }
       },
       "required": [
        "count",
-       "receipts_minor"
+       "receipts_minor",
+       "sales_minor"
       ],
       "type": "object"
      }
     },
     "required": [
-     "computed_at",
      "rows",
-     "totals"
+     "totals",
+     "computed_at"
     ],
     "type": "object"
    }
@@ -24639,13 +25155,20 @@
      "can_totals": {
       "type": "boolean"
      },
+     "from": {
+      "type": "string"
+     },
      "last_sale_at": {
+      "type": "string"
+     },
+     "q": {
       "type": "string"
      },
      "range": {
       "enum": [
        "today",
-       "week"
+       "week",
+       "custom"
       ],
       "type": "string"
      },
@@ -24759,6 +25282,9 @@
       ],
       "type": "string"
      },
+     "to": {
+      "type": "string"
+     },
      "totals": {
       "anyOf": [
        {
@@ -24793,6 +25319,9 @@
      "branches",
      "as_of",
      "range",
+     "from",
+     "to",
+     "q",
      "rows",
      "totals",
      "last_sale_at"
@@ -25155,7 +25684,16 @@
      "bank_minor": {
       "type": "string"
      },
+     "bank_reference": {
+      "type": "string"
+     },
+     "bank_state": {
+      "type": "string"
+     },
      "branch_id": {
+      "type": "string"
+     },
+     "branch_name": {
       "type": "string"
      },
      "business_date": {
@@ -25177,6 +25715,15 @@
       "type": "string"
      },
      "discount_minor": {
+      "type": "string"
+     },
+     "discount_mode": {
+      "type": "string"
+     },
+     "discount_reason": {
+      "type": "string"
+     },
+     "discount_value": {
       "type": "string"
      },
      "exceeds_discount_cap": {
@@ -25259,10 +25806,31 @@
         "amount_minor": {
          "type": "string"
         },
+        "bank_state": {
+         "type": "string"
+        },
         "change_minor": {
          "type": "string"
         },
+        "id": {
+         "type": "string"
+        },
+        "matched_at": {
+         "type": "string"
+        },
+        "matched_by_name": {
+         "type": "string"
+        },
         "method": {
+         "type": "string"
+        },
+        "not_arrived_at": {
+         "type": "string"
+        },
+        "not_arrived_by_name": {
+         "type": "string"
+        },
+        "not_arrived_reason": {
          "type": "string"
         },
         "received_minor": {
@@ -25273,11 +25841,18 @@
         }
        },
        "required": [
+        "id",
         "method",
         "amount_minor",
         "reference",
         "received_minor",
-        "change_minor"
+        "change_minor",
+        "bank_state",
+        "matched_at",
+        "matched_by_name",
+        "not_arrived_at",
+        "not_arrived_by_name",
+        "not_arrived_reason"
        ],
        "type": "object"
       },
@@ -25415,7 +25990,13 @@
      "date_suspect",
      "sync_state",
      "lines",
+     "discount_mode",
+     "discount_value",
+     "discount_reason",
+     "branch_name",
      "payments",
+     "bank_reference",
+     "bank_state",
      "reversal",
      "returns",
      "kept_of"
@@ -26640,6 +27221,250 @@
     "type": "object"
    }
   },
+  "GET /api/sync/flags": {
+   "200": {
+    "additionalProperties": false,
+    "properties": {
+     "as_of": {
+      "type": "string"
+     },
+     "can_review": {
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "acknowledge_note": {
+         "type": "string"
+        },
+        "acknowledged_at": {
+         "type": "string"
+        },
+        "acknowledged_by_name": {
+         "type": "string"
+        },
+        "amount_minor": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "branch_name": {
+         "type": "string"
+        },
+        "can_acknowledge": {
+         "type": "boolean"
+        },
+        "cell_value": {
+         "type": "string"
+        },
+        "device_name": {
+         "type": "string"
+        },
+        "executor_name": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "limit_minor": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "members": {
+         "items": {
+          "additionalProperties": false,
+          "properties": {
+           "entity": {
+            "type": "string"
+           },
+           "id": {
+            "type": "string"
+           },
+           "payload": {
+            "additionalProperties": false,
+            "properties": {
+             "amount_minor": {
+              "type": "string"
+             },
+             "branch_id": {
+              "type": "string"
+             },
+             "business_date": {
+              "type": "string"
+             },
+             "condition": {
+              "type": "string"
+             },
+             "delta_base_qty_milli": {
+              "type": "string"
+             },
+             "destination": {
+              "type": "string"
+             },
+             "device_id": {
+              "type": "string"
+             },
+             "factor_milli": {
+              "type": "string"
+             },
+             "invoice_number": {
+              "type": "string"
+             },
+             "item_id": {
+              "type": "string"
+             },
+             "item_name": {
+              "type": "string"
+             },
+             "line_id": {
+              "type": "string"
+             },
+             "line_total_minor": {
+              "type": "string"
+             },
+             "method": {
+              "type": "string"
+             },
+             "movement_id": {
+              "type": "string"
+             },
+             "occurred_at": {
+              "type": "string"
+             },
+             "payment_id": {
+              "type": "string"
+             },
+             "qty_milli": {
+              "type": "string"
+             },
+             "reason": {
+              "type": "string"
+             },
+             "return_id": {
+              "type": "string"
+             },
+             "return_number": {
+              "type": "string"
+             },
+             "sale_id": {
+              "type": "string"
+             },
+             "sale_line_id": {
+              "type": "string"
+             },
+             "source_entity": {
+              "type": "string"
+             },
+             "source_id": {
+              "type": "string"
+             },
+             "subtotal_minor": {
+              "type": "string"
+             },
+             "total_minor": {
+              "type": "string"
+             },
+             "unit_code": {
+              "type": "string"
+             },
+             "unit_id": {
+              "type": "string"
+             },
+             "unit_price_minor": {
+              "type": "string"
+             },
+             "user_id": {
+              "type": "string"
+             }
+            },
+            "type": "object"
+           }
+          },
+          "required": [
+           "entity",
+           "id",
+           "payload"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "occurred_at": {
+         "type": "string"
+        },
+        "operation_id": {
+         "type": "string"
+        },
+        "permission": {
+         "type": "string"
+        },
+        "permission_label": {
+         "type": "string"
+        },
+        "reason": {
+         "type": "string"
+        },
+        "received_at": {
+         "type": "string"
+        },
+        "role_code": {
+         "type": "string"
+        },
+        "role_name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "operation_id",
+        "kind",
+        "members",
+        "permission",
+        "permission_label",
+        "reason",
+        "cell_value",
+        "limit_minor",
+        "amount_minor",
+        "executor_name",
+        "role_code",
+        "role_name",
+        "branch_name",
+        "device_name",
+        "occurred_at",
+        "received_at",
+        "acknowledged_at",
+        "acknowledged_by_name",
+        "acknowledge_note",
+        "can_acknowledge"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "can_review",
+     "items",
+     "as_of"
+    ],
+    "type": "object"
+   }
+  },
   "GET /api/sync/quarantine": {
    "200": {
     "additionalProperties": false,
@@ -26826,117 +27651,124 @@
       "type": "boolean"
      },
      "confirmed": {
-      "additionalProperties": false,
-      "properties": {
-       "actor_name": {
-        "type": "string"
-       },
-       "device_id": {
-        "type": "string"
-       },
-       "device_name": {
-        "type": "string"
-       },
-       "kind": {
-        "type": "string"
-       },
-       "members": {
-        "items": {
-         "additionalProperties": false,
-         "properties": {
-          "entity": {
-           "type": "string"
-          },
-          "id": {
-           "type": "string"
-          },
-          "payload": {
+      "anyOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "actor_name": {
+          "type": "string"
+         },
+         "device_id": {
+          "type": "string"
+         },
+         "device_name": {
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "members": {
+          "items": {
            "additionalProperties": false,
            "properties": {
-            "amount_minor": {
+            "entity": {
              "type": "string"
             },
-            "branch_id": {
+            "id": {
              "type": "string"
             },
-            "business_date": {
-             "type": "string"
-            },
-            "device_id": {
-             "type": "string"
-            },
-            "kind": {
-             "type": "string"
-            },
-            "method": {
-             "type": "string"
-            },
-            "occurred_at": {
-             "type": "string"
-            },
-            "party_id": {
-             "type": "string"
-            },
-            "reason": {
-             "type": "string"
-            },
-            "receipt_id": {
-             "type": "string"
-            },
-            "receipt_number": {
-             "type": "string"
-            },
-            "reference": {
-             "type": "string"
-            },
-            "shift_id": {
-             "type": "string"
-            },
-            "user_id": {
-             "type": "string"
+            "payload": {
+             "additionalProperties": false,
+             "properties": {
+              "amount_minor": {
+               "type": "string"
+              },
+              "branch_id": {
+               "type": "string"
+              },
+              "business_date": {
+               "type": "string"
+              },
+              "device_id": {
+               "type": "string"
+              },
+              "kind": {
+               "type": "string"
+              },
+              "method": {
+               "type": "string"
+              },
+              "occurred_at": {
+               "type": "string"
+              },
+              "party_id": {
+               "type": "string"
+              },
+              "reason": {
+               "type": "string"
+              },
+              "receipt_id": {
+               "type": "string"
+              },
+              "receipt_number": {
+               "type": "string"
+              },
+              "reference": {
+               "type": "string"
+              },
+              "shift_id": {
+               "type": "string"
+              },
+              "user_id": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "kind",
+              "method",
+              "reason",
+              "user_id",
+              "party_id",
+              "shift_id",
+              "branch_id",
+              "device_id",
+              "reference",
+              "receipt_id",
+              "occurred_at",
+              "amount_minor",
+              "business_date",
+              "receipt_number"
+             ],
+             "type": "object"
             }
            },
            "required": [
-            "kind",
-            "method",
-            "reason",
-            "user_id",
-            "party_id",
-            "shift_id",
-            "branch_id",
-            "device_id",
-            "reference",
-            "receipt_id",
-            "occurred_at",
-            "amount_minor",
-            "business_date",
-            "receipt_number"
+            "entity",
+            "id",
+            "payload"
            ],
            "type": "object"
-          }
+          },
+          "type": "array"
          },
-         "required": [
-          "entity",
-          "id",
-          "payload"
-         ],
-         "type": "object"
+         "received_at": {
+          "type": "string"
+         }
         },
-        "type": "array"
+        "required": [
+         "kind",
+         "device_id",
+         "device_name",
+         "actor_name",
+         "received_at",
+         "members"
+        ],
+        "type": "object"
        },
-       "received_at": {
-        "type": "string"
+       {
+        "type": "null"
        }
-      },
-      "required": [
-       "kind",
-       "device_id",
-       "device_name",
-       "actor_name",
-       "received_at",
-       "members"
-      ],
-      "type": "object"
+      ]
      },
      "effect": {
       "additionalProperties": false,
@@ -26963,15 +27795,6 @@
         "type": "string"
        }
       },
-      "required": [
-       "party_id",
-       "party_name",
-       "balance_now_minor",
-       "balance_if_accept_minor",
-       "balance_if_reject_minor",
-       "device_amount_minor",
-       "confirmed_amount_minor"
-      ],
       "type": "object"
      },
      "is_owner": {
@@ -27032,19 +27855,49 @@
             "business_date": {
              "type": "string"
             },
+            "delta_base_qty_milli": {
+             "type": "string"
+            },
             "device_id": {
+             "type": "string"
+            },
+            "factor_milli": {
+             "type": "string"
+            },
+            "invoice_number": {
+             "type": "string"
+            },
+            "item_id": {
+             "type": "string"
+            },
+            "item_name": {
              "type": "string"
             },
             "kind": {
              "type": "string"
             },
+            "line_id": {
+             "type": "string"
+            },
+            "line_total_minor": {
+             "type": "string"
+            },
             "method": {
+             "type": "string"
+            },
+            "movement_id": {
              "type": "string"
             },
             "occurred_at": {
              "type": "string"
             },
             "party_id": {
+             "type": "string"
+            },
+            "payment_id": {
+             "type": "string"
+            },
+            "qty_milli": {
              "type": "string"
             },
             "reason": {
@@ -27059,29 +27912,37 @@
             "reference": {
              "type": "string"
             },
+            "sale_id": {
+             "type": "string"
+            },
             "shift_id": {
+             "type": "string"
+            },
+            "source_entity": {
+             "type": "string"
+            },
+            "source_id": {
+             "type": "string"
+            },
+            "subtotal_minor": {
+             "type": "string"
+            },
+            "total_minor": {
+             "type": "string"
+            },
+            "unit_code": {
+             "type": "string"
+            },
+            "unit_id": {
+             "type": "string"
+            },
+            "unit_price_minor": {
              "type": "string"
             },
             "user_id": {
              "type": "string"
             }
            },
-           "required": [
-            "kind",
-            "method",
-            "reason",
-            "user_id",
-            "party_id",
-            "shift_id",
-            "branch_id",
-            "device_id",
-            "reference",
-            "receipt_id",
-            "occurred_at",
-            "amount_minor",
-            "business_date",
-            "receipt_number"
-           ],
            "type": "object"
           }
          },
@@ -32771,6 +33632,9 @@
        "reason": {
         "type": "string"
        },
+       "source": {
+        "type": "string"
+       },
        "unit_name": {
         "type": "string"
        },
@@ -32790,7 +33654,8 @@
        "reason",
        "value_minor",
        "decided_by_name",
-       "occurred_at"
+       "occurred_at",
+       "source"
       ],
       "type": "object"
      },
@@ -32802,6 +33667,137 @@
      "damage",
      "balance_milli",
      "quarantine_milli"
+    ],
+    "type": "object"
+   }
+  },
+  "POST /api/inventory/items/{item_id}/quarantine": {
+   "201": {
+    "additionalProperties": false,
+    "properties": {
+     "balance_milli": {
+      "type": "string"
+     },
+     "branch_id": {
+      "type": "string"
+     },
+     "can_release": {
+      "type": "boolean"
+     },
+     "can_return": {
+      "type": "boolean"
+     },
+     "damage": {
+      "additionalProperties": false,
+      "properties": {
+       "base_qty_milli": {
+        "type": "string"
+       },
+       "damage_number": {
+        "type": "string"
+       },
+       "decided_by_name": {
+        "type": "string"
+       },
+       "destination": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "item_id": {
+        "type": "string"
+       },
+       "item_name": {
+        "type": "string"
+       },
+       "occurred_at": {
+        "type": "string"
+       },
+       "qty_milli": {
+        "type": "string"
+       },
+       "reason": {
+        "type": "string"
+       },
+       "source": {
+        "type": "string"
+       },
+       "unit_name": {
+        "type": "string"
+       },
+       "value_minor": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "damage_number",
+       "item_id",
+       "item_name",
+       "unit_name",
+       "qty_milli",
+       "base_qty_milli",
+       "destination",
+       "source",
+       "reason",
+       "value_minor",
+       "decided_by_name",
+       "occurred_at"
+      ],
+      "type": "object"
+     },
+     "documents": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "approved_at": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "number": {
+         "type": "string"
+        },
+        "supplier_name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "number",
+        "supplier_name",
+        "approved_at"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "item_id": {
+      "type": "string"
+     },
+     "item_name": {
+      "type": "string"
+     },
+     "quarantine_milli": {
+      "type": "string"
+     },
+     "write_off_cap_minor": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "damage",
+     "item_id",
+     "item_name",
+     "branch_id",
+     "quarantine_milli",
+     "balance_milli",
+     "documents",
+     "can_release",
+     "can_return",
+     "write_off_cap_minor"
     ],
     "type": "object"
    }
@@ -33501,6 +34497,9 @@
           "document_line_id": {
            "type": "string"
           },
+          "from_quarantine": {
+           "type": "boolean"
+          },
           "id": {
            "type": "string"
           },
@@ -33520,6 +34519,9 @@
            "type": "string"
           },
           "reason": {
+           "type": "string"
+          },
+          "rejected_qty_milli": {
            "type": "string"
           },
           "supplier_note": {
@@ -33548,7 +34550,9 @@
           "reason",
           "accepted_qty_milli",
           "supplier_note",
-          "line_no"
+          "line_no",
+          "from_quarantine",
+          "rejected_qty_milli"
          ],
          "type": "object"
         },
@@ -33557,7 +34561,19 @@
        "number": {
         "type": "string"
        },
+       "rejected_at": {
+        "type": "string"
+       },
+       "rejected_by_name": {
+        "type": "string"
+       },
+       "rejected_destination": {
+        "type": "string"
+       },
        "rejected_minor": {
+        "type": "string"
+       },
+       "rejected_reason": {
         "type": "string"
        },
        "responded_at": {
@@ -33594,7 +34610,11 @@
        "lines",
        "created_by_name",
        "created_at",
-       "responded_at"
+       "responded_at",
+       "rejected_destination",
+       "rejected_reason",
+       "rejected_by_name",
+       "rejected_at"
       ],
       "type": "object"
      }
@@ -34444,6 +35464,9 @@
           "document_line_id": {
            "type": "string"
           },
+          "from_quarantine": {
+           "type": "boolean"
+          },
           "id": {
            "type": "string"
           },
@@ -34463,6 +35486,9 @@
            "type": "string"
           },
           "reason": {
+           "type": "string"
+          },
+          "rejected_qty_milli": {
            "type": "string"
           },
           "supplier_note": {
@@ -34491,7 +35517,9 @@
           "reason",
           "accepted_qty_milli",
           "supplier_note",
-          "line_no"
+          "line_no",
+          "from_quarantine",
+          "rejected_qty_milli"
          ],
          "type": "object"
         },
@@ -34500,7 +35528,19 @@
        "number": {
         "type": "string"
        },
+       "rejected_at": {
+        "type": "string"
+       },
+       "rejected_by_name": {
+        "type": "string"
+       },
+       "rejected_destination": {
+        "type": "string"
+       },
        "rejected_minor": {
+        "type": "string"
+       },
+       "rejected_reason": {
         "type": "string"
        },
        "responded_at": {
@@ -34537,6 +35577,173 @@
        "lines",
        "created_by_name",
        "created_at",
+       "responded_at",
+       "rejected_destination",
+       "rejected_reason",
+       "rejected_by_name",
+       "rejected_at"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "return"
+    ],
+    "type": "object"
+   }
+  },
+  "POST /api/inventory/purchasing/returns/{return_id}/rejected": {
+   "200": {
+    "additionalProperties": false,
+    "properties": {
+     "return": {
+      "additionalProperties": false,
+      "properties": {
+       "accepted_minor": {
+        "type": "string"
+       },
+       "created_at": {
+        "type": "string"
+       },
+       "created_by_name": {
+        "type": "string"
+       },
+       "document_id": {
+        "type": "string"
+       },
+       "document_number": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "lines": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "accepted_qty_milli": {
+           "type": "string"
+          },
+          "document_line_id": {
+           "type": "string"
+          },
+          "from_quarantine": {
+           "type": "boolean"
+          },
+          "id": {
+           "type": "string"
+          },
+          "item_id": {
+           "type": "string"
+          },
+          "item_name": {
+           "type": "string"
+          },
+          "line_no": {
+           "type": "integer"
+          },
+          "line_total_minor": {
+           "type": "string"
+          },
+          "qty_milli": {
+           "type": "string"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "rejected_qty_milli": {
+           "type": "string"
+          },
+          "supplier_note": {
+           "type": "string"
+          },
+          "unit_code": {
+           "type": "string"
+          },
+          "unit_name": {
+           "type": "string"
+          },
+          "unit_price_minor": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "document_line_id",
+          "item_id",
+          "item_name",
+          "unit_code",
+          "unit_name",
+          "qty_milli",
+          "unit_price_minor",
+          "line_total_minor",
+          "reason",
+          "from_quarantine",
+          "rejected_qty_milli",
+          "accepted_qty_milli",
+          "supplier_note",
+          "line_no"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "number": {
+        "type": "string"
+       },
+       "rejected_at": {
+        "type": "string"
+       },
+       "rejected_by_name": {
+        "type": "string"
+       },
+       "rejected_destination": {
+        "type": "string"
+       },
+       "rejected_minor": {
+        "type": "string"
+       },
+       "rejected_reason": {
+        "type": "string"
+       },
+       "responded_at": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "status_label": {
+        "type": "string"
+       },
+       "supplier_name": {
+        "type": "string"
+       },
+       "supplier_note": {
+        "type": "string"
+       },
+       "total_minor": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "document_id",
+       "document_number",
+       "supplier_name",
+       "status",
+       "status_label",
+       "total_minor",
+       "accepted_minor",
+       "rejected_minor",
+       "supplier_note",
+       "rejected_destination",
+       "rejected_reason",
+       "rejected_by_name",
+       "rejected_at",
+       "lines",
+       "created_by_name",
+       "created_at",
        "responded_at"
       ],
       "type": "object"
@@ -34544,6 +35751,299 @@
     },
     "required": [
      "return"
+    ],
+    "type": "object"
+   }
+  },
+  "POST /api/inventory/receipts/{receipt_id}/document": {
+   "200": {
+    "additionalProperties": false,
+    "properties": {
+     "document": {
+      "additionalProperties": false,
+      "properties": {
+       "approval": {
+        "additionalProperties": false,
+        "properties": {
+         "can_approve": {
+          "type": "boolean"
+         },
+         "limit_minor": {
+          "type": "string"
+         },
+         "over_limit": {
+          "type": "boolean"
+         },
+         "viewer_name": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "viewer_name",
+         "limit_minor",
+         "over_limit",
+         "can_approve"
+        ],
+        "type": "object"
+       },
+       "approved_at": {
+        "type": "string"
+       },
+       "approved_by_name": {
+        "type": "string"
+       },
+       "blockers": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "item_name": {
+           "type": "string"
+          },
+          "line_id": {
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "code",
+          "title"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "branch_id": {
+        "type": "string"
+       },
+       "branch_name": {
+        "type": "string"
+       },
+       "created_at": {
+        "type": "string"
+       },
+       "created_by_name": {
+        "type": "string"
+       },
+       "diff_count": {
+        "type": "integer"
+       },
+       "due_at": {
+        "type": "string"
+       },
+       "due_days": {
+        "type": "integer"
+       },
+       "effects": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+       },
+       "id": {
+        "type": "string"
+       },
+       "lines": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "base_qty_milli": {
+           "type": "string"
+          },
+          "diff": {
+           "type": "string"
+          },
+          "est_total_minor": {
+           "type": "string"
+          },
+          "est_unit_price_minor": {
+           "type": "string"
+          },
+          "excess_reason": {
+           "type": "string"
+          },
+          "factor_milli": {
+           "type": "string"
+          },
+          "id": {
+           "type": "string"
+          },
+          "is_gift": {
+           "type": "boolean"
+          },
+          "item_id": {
+           "type": "string"
+          },
+          "item_name": {
+           "type": "string"
+          },
+          "line_no": {
+           "type": "integer"
+          },
+          "line_total_minor": {
+           "type": "string"
+          },
+          "ordered_qty_milli": {
+           "type": "string"
+          },
+          "received_qty_milli": {
+           "type": "string"
+          },
+          "returned_qty_milli": {
+           "type": "string"
+          },
+          "unit_code": {
+           "type": "string"
+          },
+          "unit_name": {
+           "type": "string"
+          },
+          "unit_price_minor": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "item_id",
+          "item_name",
+          "unit_code",
+          "unit_name",
+          "factor_milli",
+          "ordered_qty_milli",
+          "received_qty_milli",
+          "base_qty_milli",
+          "unit_price_minor",
+          "est_unit_price_minor",
+          "line_total_minor",
+          "est_total_minor",
+          "excess_reason",
+          "is_gift",
+          "returned_qty_milli",
+          "diff",
+          "line_no"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "linked_receipts": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "occurred_at": {
+           "type": "string"
+          },
+          "receipt_id": {
+           "type": "string"
+          },
+          "receipt_number": {
+           "type": "string"
+          },
+          "supplier_name": {
+           "type": "string"
+          },
+          "user_name": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "receipt_id",
+          "receipt_number",
+          "supplier_name",
+          "user_name",
+          "occurred_at"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "note": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "order_estimated_minor": {
+        "type": "string"
+       },
+       "order_id": {
+        "type": "string"
+       },
+       "order_number": {
+        "type": "string"
+       },
+       "receipt_candidates": {
+        "items": {},
+        "type": "array"
+       },
+       "receipt_number": {
+        "type": "string"
+       },
+       "referred_at": {
+        "type": "string"
+       },
+       "referred_to_name": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "status_label": {
+        "type": "string"
+       },
+       "supplier_id": {
+        "type": "string"
+       },
+       "supplier_invoice_number": {
+        "type": "string"
+       },
+       "supplier_name": {
+        "type": "string"
+       },
+       "total_minor": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "order_id",
+       "order_number",
+       "supplier_id",
+       "supplier_name",
+       "branch_id",
+       "branch_name",
+       "supplier_invoice_number",
+       "status",
+       "status_label",
+       "total_minor",
+       "order_estimated_minor",
+       "diff_count",
+       "due_days",
+       "due_at",
+       "note",
+       "lines",
+       "created_by_name",
+       "created_at",
+       "approved_by_name",
+       "approved_at",
+       "referred_to_name",
+       "referred_at",
+       "receipt_number",
+       "effects",
+       "linked_receipts",
+       "receipt_candidates",
+       "blockers",
+       "approval"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "document"
     ],
     "type": "object"
    }
@@ -34610,6 +36110,12 @@
           "received_base_milli": {
            "type": "string"
           },
+          "remaining_base_milli": {
+           "type": "string"
+          },
+          "settled_base_milli": {
+           "type": "string"
+          },
           "unit_name": {
            "type": "string"
           },
@@ -34626,7 +36132,9 @@
           "qty_milli",
           "base_qty_milli",
           "received_base_milli",
-          "value_minor"
+          "value_minor",
+          "settled_base_milli",
+          "remaining_base_milli"
          ],
          "type": "object"
         },
@@ -34645,6 +36153,21 @@
         "type": "string"
        },
        "sent_at": {
+        "type": "string"
+       },
+       "settled_at": {
+        "type": "string"
+       },
+       "settled_by_name": {
+        "type": "string"
+       },
+       "settled_reason": {
+        "type": "string"
+       },
+       "settlement": {
+        "type": "string"
+       },
+       "settlement_label": {
         "type": "string"
        },
        "status": {
@@ -34672,6 +36195,178 @@
        "sent_at",
        "received_at",
        "cancelled_at",
+       "late",
+       "in_transit_milli",
+       "in_transit_value_minor",
+       "line_count",
+       "lines",
+       "settlement",
+       "settlement_label",
+       "settled_reason",
+       "settled_by_name",
+       "settled_at"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "transfer"
+    ],
+    "type": "object"
+   }
+  },
+  "POST /api/inventory/transfers/{transfer_id}/settle": {
+   "200": {
+    "additionalProperties": false,
+    "properties": {
+     "transfer": {
+      "additionalProperties": false,
+      "properties": {
+       "branch_from_id": {
+        "type": "string"
+       },
+       "branch_from_name": {
+        "type": "string"
+       },
+       "branch_to_id": {
+        "type": "string"
+       },
+       "branch_to_name": {
+        "type": "string"
+       },
+       "cancelled_at": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "in_transit_milli": {
+        "type": "string"
+       },
+       "in_transit_value_minor": {
+        "type": "string"
+       },
+       "late": {
+        "type": "boolean"
+       },
+       "line_count": {
+        "type": "integer"
+       },
+       "lines": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "base_qty_milli": {
+           "type": "string"
+          },
+          "factor_milli": {
+           "type": "string"
+          },
+          "id": {
+           "type": "string"
+          },
+          "item_id": {
+           "type": "string"
+          },
+          "item_name": {
+           "type": "string"
+          },
+          "qty_milli": {
+           "type": "string"
+          },
+          "received_base_milli": {
+           "type": "string"
+          },
+          "remaining_base_milli": {
+           "type": "string"
+          },
+          "settled_base_milli": {
+           "type": "string"
+          },
+          "unit_name": {
+           "type": "string"
+          },
+          "value_minor": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "item_id",
+          "item_name",
+          "unit_name",
+          "factor_milli",
+          "qty_milli",
+          "base_qty_milli",
+          "received_base_milli",
+          "settled_base_milli",
+          "remaining_base_milli",
+          "value_minor"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "note": {
+        "type": "string"
+       },
+       "receipt_count": {
+        "type": "integer"
+       },
+       "receipt_reason": {
+        "type": "string"
+       },
+       "received_at": {
+        "type": "string"
+       },
+       "sent_at": {
+        "type": "string"
+       },
+       "settled_at": {
+        "type": "string"
+       },
+       "settled_by_name": {
+        "type": "string"
+       },
+       "settled_reason": {
+        "type": "string"
+       },
+       "settlement": {
+        "type": "string"
+       },
+       "settlement_label": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "transfer_number": {
+        "type": "string"
+       },
+       "user_name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "transfer_number",
+       "receipt_count",
+       "receipt_reason",
+       "branch_from_id",
+       "branch_from_name",
+       "branch_to_id",
+       "branch_to_name",
+       "status",
+       "user_name",
+       "note",
+       "sent_at",
+       "received_at",
+       "cancelled_at",
+       "settlement",
+       "settlement_label",
+       "settled_reason",
+       "settled_by_name",
+       "settled_at",
        "late",
        "in_transit_milli",
        "in_transit_value_minor",
@@ -52533,7 +54228,16 @@
        "bank_minor": {
         "type": "string"
        },
+       "bank_reference": {
+        "type": "string"
+       },
+       "bank_state": {
+        "type": "string"
+       },
        "branch_id": {
+        "type": "string"
+       },
+       "branch_name": {
         "type": "string"
        },
        "business_date": {
@@ -52555,6 +54259,15 @@
         "type": "string"
        },
        "discount_minor": {
+        "type": "string"
+       },
+       "discount_mode": {
+        "type": "string"
+       },
+       "discount_reason": {
+        "type": "string"
+       },
+       "discount_value": {
         "type": "string"
        },
        "exceeds_discount_cap": {
@@ -52637,10 +54350,31 @@
           "amount_minor": {
            "type": "string"
           },
+          "bank_state": {
+           "type": "string"
+          },
           "change_minor": {
            "type": "string"
           },
+          "id": {
+           "type": "string"
+          },
+          "matched_at": {
+           "type": "string"
+          },
+          "matched_by_name": {
+           "type": "string"
+          },
           "method": {
+           "type": "string"
+          },
+          "not_arrived_at": {
+           "type": "string"
+          },
+          "not_arrived_by_name": {
+           "type": "string"
+          },
+          "not_arrived_reason": {
            "type": "string"
           },
           "received_minor": {
@@ -52651,11 +54385,18 @@
           }
          },
          "required": [
+          "id",
           "method",
           "amount_minor",
           "reference",
           "received_minor",
-          "change_minor"
+          "change_minor",
+          "bank_state",
+          "matched_at",
+          "matched_by_name",
+          "not_arrived_at",
+          "not_arrived_by_name",
+          "not_arrived_reason"
          ],
          "type": "object"
         },
@@ -52754,7 +54495,13 @@
        "date_suspect",
        "sync_state",
        "lines",
+       "discount_mode",
+       "discount_value",
+       "discount_reason",
+       "branch_name",
        "payments",
+       "bank_reference",
+       "bank_state",
        "reversal",
        "returns",
        "kept_of"
@@ -52766,6 +54513,257 @@
      "decision",
      "decided_by_name",
      "second"
+    ],
+    "type": "object"
+   }
+  },
+  "POST /api/sales/payments/{payment_id}/match": {
+   "200": {
+    "additionalProperties": false,
+    "properties": {
+     "invoice_number": {
+      "type": "string"
+     },
+     "party": {
+      "type": "null"
+     },
+     "payment": {
+      "additionalProperties": false,
+      "properties": {
+       "amount_minor": {
+        "type": "string"
+       },
+       "bank_state": {
+        "type": "string"
+       },
+       "change_minor": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "matched_at": {
+        "type": "string"
+       },
+       "matched_by_name": {
+        "type": "string"
+       },
+       "method": {
+        "type": "string"
+       },
+       "not_arrived_at": {
+        "type": "string"
+       },
+       "not_arrived_by_name": {
+        "type": "string"
+       },
+       "not_arrived_reason": {
+        "type": "string"
+       },
+       "received_minor": {
+        "type": "string"
+       },
+       "reference": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "method",
+       "amount_minor",
+       "reference",
+       "received_minor",
+       "change_minor",
+       "bank_state",
+       "matched_at",
+       "matched_by_name",
+       "not_arrived_at",
+       "not_arrived_by_name",
+       "not_arrived_reason"
+      ],
+      "type": "object"
+     },
+     "sale_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "payment",
+     "sale_id",
+     "invoice_number",
+     "party"
+    ],
+    "type": "object"
+   }
+  },
+  "POST /api/sales/payments/{payment_id}/not-arrived": {
+   "200": {
+    "additionalProperties": false,
+    "properties": {
+     "invoice_number": {
+      "type": "string"
+     },
+     "party": {
+      "anyOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "aliases": {
+          "items": {},
+          "type": "array"
+         },
+         "balance_as_of": {
+          "type": "string"
+         },
+         "balance_minor": {
+          "type": "string"
+         },
+         "credit_limit_minor": {
+          "type": "string"
+         },
+         "deactivated_at": {
+          "type": "string"
+         },
+         "distinct_from_id": {
+          "type": "string"
+         },
+         "id": {
+          "type": "string"
+         },
+         "is_active": {
+          "type": "boolean"
+         },
+         "is_customer": {
+          "type": "boolean"
+         },
+         "is_supplier": {
+          "type": "boolean"
+         },
+         "last_movement_at": {
+          "type": "string"
+         },
+         "last_sale_at": {
+          "type": "string"
+         },
+         "market_linked": {
+          "type": "boolean"
+         },
+         "merged_into": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "name_normalized": {
+          "type": "string"
+         },
+         "note": {
+          "type": "string"
+         },
+         "phone": {
+          "type": "string"
+         },
+         "supplier_owed_minor": {
+          "type": "string"
+         },
+         "updated_at": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "name",
+         "name_normalized",
+         "phone",
+         "aliases",
+         "note",
+         "credit_limit_minor",
+         "is_customer",
+         "is_supplier",
+         "distinct_from_id",
+         "merged_into",
+         "balance_minor",
+         "balance_as_of",
+         "last_sale_at",
+         "is_active",
+         "deactivated_at",
+         "updated_at",
+         "supplier_owed_minor",
+         "last_movement_at",
+         "market_linked"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "payment": {
+      "additionalProperties": false,
+      "properties": {
+       "amount_minor": {
+        "type": "string"
+       },
+       "bank_state": {
+        "type": "string"
+       },
+       "change_minor": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "matched_at": {
+        "type": "string"
+       },
+       "matched_by_name": {
+        "type": "string"
+       },
+       "method": {
+        "type": "string"
+       },
+       "not_arrived_at": {
+        "type": "string"
+       },
+       "not_arrived_by_name": {
+        "type": "string"
+       },
+       "not_arrived_reason": {
+        "type": "string"
+       },
+       "received_minor": {
+        "type": "string"
+       },
+       "reference": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "method",
+       "amount_minor",
+       "reference",
+       "received_minor",
+       "change_minor",
+       "bank_state",
+       "matched_at",
+       "matched_by_name",
+       "not_arrived_at",
+       "not_arrived_by_name",
+       "not_arrived_reason"
+      ],
+      "type": "object"
+     },
+     "sale_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "payment",
+     "sale_id",
+     "invoice_number",
+     "party"
     ],
     "type": "object"
    }
@@ -53393,6 +55391,224 @@
     "type": "object"
    }
   },
+  "POST /api/sync/flags/{flag_id}/acknowledge": {
+   "200": {
+    "additionalProperties": false,
+    "properties": {
+     "item": {
+      "additionalProperties": false,
+      "properties": {
+       "acknowledge_note": {
+        "type": "string"
+       },
+       "acknowledged_at": {
+        "type": "string"
+       },
+       "acknowledged_by_name": {
+        "type": "string"
+       },
+       "amount_minor": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "branch_name": {
+        "type": "string"
+       },
+       "can_acknowledge": {
+        "type": "boolean"
+       },
+       "cell_value": {
+        "type": "string"
+       },
+       "device_name": {
+        "type": "string"
+       },
+       "executor_name": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "limit_minor": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "members": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "entity": {
+           "type": "string"
+          },
+          "id": {
+           "type": "string"
+          },
+          "payload": {
+           "additionalProperties": false,
+           "properties": {
+            "amount_minor": {
+             "type": "string"
+            },
+            "branch_id": {
+             "type": "string"
+            },
+            "business_date": {
+             "type": "string"
+            },
+            "delta_base_qty_milli": {
+             "type": "string"
+            },
+            "device_id": {
+             "type": "string"
+            },
+            "factor_milli": {
+             "type": "string"
+            },
+            "invoice_number": {
+             "type": "string"
+            },
+            "item_id": {
+             "type": "string"
+            },
+            "item_name": {
+             "type": "string"
+            },
+            "line_id": {
+             "type": "string"
+            },
+            "line_total_minor": {
+             "type": "string"
+            },
+            "method": {
+             "type": "string"
+            },
+            "movement_id": {
+             "type": "string"
+            },
+            "occurred_at": {
+             "type": "string"
+            },
+            "payment_id": {
+             "type": "string"
+            },
+            "qty_milli": {
+             "type": "string"
+            },
+            "reason": {
+             "type": "string"
+            },
+            "sale_id": {
+             "type": "string"
+            },
+            "source_entity": {
+             "type": "string"
+            },
+            "source_id": {
+             "type": "string"
+            },
+            "subtotal_minor": {
+             "type": "string"
+            },
+            "total_minor": {
+             "type": "string"
+            },
+            "unit_code": {
+             "type": "string"
+            },
+            "unit_id": {
+             "type": "string"
+            },
+            "unit_price_minor": {
+             "type": "string"
+            },
+            "user_id": {
+             "type": "string"
+            }
+           },
+           "type": "object"
+          }
+         },
+         "required": [
+          "entity",
+          "id",
+          "payload"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "occurred_at": {
+        "type": "string"
+       },
+       "operation_id": {
+        "type": "string"
+       },
+       "permission": {
+        "type": "string"
+       },
+       "permission_label": {
+        "type": "string"
+       },
+       "reason": {
+        "type": "string"
+       },
+       "received_at": {
+        "type": "string"
+       },
+       "role_code": {
+        "type": "string"
+       },
+       "role_name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "operation_id",
+       "kind",
+       "members",
+       "permission",
+       "permission_label",
+       "reason",
+       "cell_value",
+       "limit_minor",
+       "amount_minor",
+       "executor_name",
+       "role_code",
+       "role_name",
+       "branch_name",
+       "device_name",
+       "occurred_at",
+       "received_at",
+       "acknowledged_at",
+       "acknowledged_by_name",
+       "acknowledge_note",
+       "can_acknowledge"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "item"
+    ],
+    "type": "object"
+   }
+  },
   "POST /api/sync/pull": {
    "200": {
     "additionalProperties": false,
@@ -53907,7 +56123,6 @@
         "type": "string"
        }
       },
-      "required": [],
       "type": "object"
      },
      "item": {
@@ -53995,7 +56210,13 @@
             "factor_milli": {
              "type": "string"
             },
+            "invoice_number": {
+             "type": "string"
+            },
             "item_id": {
+             "type": "string"
+            },
+            "item_name": {
              "type": "string"
             },
             "kind": {
@@ -54020,6 +56241,9 @@
              "type": "string"
             },
             "party_id": {
+             "type": "string"
+            },
+            "payment_id": {
              "type": "string"
             },
             "qty_milli": {
@@ -54061,7 +56285,16 @@
             "source_id": {
              "type": "string"
             },
+            "subtotal_minor": {
+             "type": "string"
+            },
             "total_minor": {
+             "type": "string"
+            },
+            "unit_code": {
+             "type": "string"
+            },
+            "unit_id": {
              "type": "string"
             },
             "unit_price_minor": {
@@ -54077,7 +56310,6 @@
              "type": "string"
             }
            },
-           "required": [],
            "type": "object"
           }
          },

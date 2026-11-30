@@ -29,6 +29,11 @@ type State =
 
 export interface Transfer {
   id: string;
+  /** «receipt» سند قبض أو ردّ · «sale» تحويل بيع (S-07؛ 0005 §٢٩٦) — غائب في ردّ ما قبل المرحلة ٣. */
+  source?: "receipt" | "sale";
+  sale_id?: string;
+  /** أرقام مستندات أخرى بالمرجع نفسه — يُعلَن ولا يُردّ. */
+  reference_also_in?: string[];
   receipt_number: string;
   kind: string;
   party_id: string;
@@ -43,7 +48,7 @@ export interface Transfer {
 
 interface Payload {
   rows: Transfer[];
-  totals: { count: number; receipts_minor: string };
+  totals: { count: number; receipts_minor: string; sales_minor?: string };
   computed_at: string;
 }
 
@@ -66,7 +71,12 @@ export function MatchingClient() {
   const [open, setOpen] = useState("");
   const [reason, setReason] = useState(NOT_ARRIVED);
   const [attempted, setAttempted] = useState(false);
-  const [done, setDone] = useState<{ number: string; matched: boolean } | null>(null);
+  const [done, setDone] = useState<{
+    number: string;
+    matched: boolean;
+    sale: boolean;
+    debt: boolean;
+  } | null>(null);
   const [actionError, setActionError] = useState("");
   const appRef = useRef(app);
   appRef.current = app;
@@ -99,17 +109,24 @@ export function MatchingClient() {
     if (online) void load();
   }, [load, online, router]);
 
+  const isSale = (t: Transfer) => t.source === "sale";
+
   const match = async (t: Transfer) => {
     if (busy) return;
     setBusy(t.id);
     setActionError("");
     try {
-      const { response } = await api().POST("/api/parties/receipts/{receipt_id}/match", {
-        params: { path: { receipt_id: t.id } },
-      });
+      // تحويل البيع يُطابَق في البيع، والسند في الأطراف — القائمة واحدة (0005 §٢٩٦)
+      const { response } = isSale(t)
+        ? await api().POST("/api/sales/payments/{payment_id}/match", {
+            params: { path: { payment_id: t.id } },
+          })
+        : await api().POST("/api/parties/receipts/{receipt_id}/match", {
+            params: { path: { receipt_id: t.id } },
+          });
       if (response.status === 403) setDenied(true);
       else if (!response.ok) setActionError("تعذّر التسجيل");
-      else setDone({ number: t.receipt_number, matched: true });
+      else setDone({ number: t.receipt_number, matched: true, sale: isSale(t), debt: false });
       await load();
     } catch {
       setActionError("تعذّر التسجيل");
@@ -125,14 +142,30 @@ export function MatchingClient() {
     setBusy(t.id);
     setActionError("");
     try {
-      const { response } = await api().POST("/api/parties/receipts/{receipt_id}/correct", {
-        params: { path: { receipt_id: t.id } },
-        body: { kind: "reverse", reason, new_method: "", new_reference: "", new_amount_minor: "" },
-      });
+      const { response } = isSale(t)
+        ? await api().POST("/api/sales/payments/{payment_id}/not-arrived", {
+            params: { path: { payment_id: t.id } },
+            body: { reason },
+          })
+        : await api().POST("/api/parties/receipts/{receipt_id}/correct", {
+            params: { path: { receipt_id: t.id } },
+            body: {
+              kind: "reverse",
+              reason,
+              new_method: "",
+              new_reference: "",
+              new_amount_minor: "",
+            },
+          });
       if (response.status === 403) setDenied(true);
       else if (!response.ok) setActionError("تعذّر التسجيل");
       else {
-        setDone({ number: t.receipt_number, matched: false });
+        setDone({
+          number: t.receipt_number,
+          matched: false,
+          sale: isSale(t),
+          debt: Boolean(t.party_id),
+        });
         setOpen("");
         setAttempted(false);
         setReason(NOT_ARRIVED);
@@ -196,10 +229,25 @@ export function MatchingClient() {
               </Notice>
             ) : null}
             {done ? (
-              <Notice kind="success" title={done.matched ? "طوبق — نقص الدين" : "سُجّل أنه لم يصل"}>
+              <Notice
+                kind="success"
+                title={
+                  done.matched
+                    ? done.sale
+                      ? "طوبق — وصل المال"
+                      : "طوبق — نقص الدين"
+                    : "سُجّل أنه لم يصل"
+                }
+              >
                 <p className="acc-lead">
                   <span className="sting-mono">{done.number}</span>
-                  {done.matched ? null : " · عُكس السند ويبقى الدين كما هو."}
+                  {done.matched
+                    ? null
+                    : !done.sale
+                      ? " · عُكس السند ويبقى الدين كما هو."
+                      : done.debt
+                        ? " · أُضيف المبلغ إلى ذمّة العميل."
+                        : " · المبلغ غير محصَّل."}
                 </p>
               </Notice>
             ) : null}
@@ -219,6 +267,13 @@ export function MatchingClient() {
                 <p className="acc-choice__note">
                   <span className="sting-mono">{data.totals.count}</span> سنداً · سداد ينتظر{" "}
                   <span className="sting-mono">{formatMinor(data.totals.receipts_minor)}</span>
+                  {BigInt(data.totals.sales_minor ?? "0") > 0n ? (
+                    <>
+                      {" "}
+                      · بيع بالتحويل ينتظر{" "}
+                      <span className="sting-mono">{formatMinor(data.totals.sales_minor!)}</span>
+                    </>
+                  ) : null}
                 </p>
                 <ul className="pty-match c-stagger">
                   {data.rows.map((t, i) => (
@@ -228,22 +283,47 @@ export function MatchingClient() {
                       style={{ "--i": i } as CSSProperties}
                     >
                       <div className="pty-match__head">
-                        <button
-                          type="button"
-                          className="pty-match__party"
-                          onClick={() => router.push(`/parties/${t.party_id}/statement`)}
-                        >
-                          {t.party_name}
-                        </button>
+                        {t.party_id ? (
+                          <button
+                            type="button"
+                            className="pty-match__party"
+                            onClick={() => router.push(`/parties/${t.party_id}/statement`)}
+                          >
+                            {t.party_name}
+                          </button>
+                        ) : (
+                          <strong>نقدي</strong>
+                        )}
                         <span className="pty-match__amount sting-mono">
                           {formatMinor(t.amount_minor)}
                         </span>
                       </div>
-                      <p className="acc-choice__note">
-                        {t.kind === "receipt" ? "سداد بتحويل" : "ردّ مبلغ بتحويل"} · المرجع{" "}
-                        <span className="sting-mono">{t.reference}</span> · السند{" "}
-                        <span className="sting-mono">{t.receipt_number}</span>
-                      </p>
+                      {isSale(t) ? (
+                        <p className="acc-choice__note">
+                          بيع بالتحويل · المرجع <span className="sting-mono">{t.reference}</span> ·
+                          الفاتورة{" "}
+                          <button
+                            type="button"
+                            className="pty-match__party sting-mono"
+                            onClick={() => router.push(`/pos/invoices/${t.sale_id ?? ""}`)}
+                          >
+                            {t.receipt_number}
+                          </button>
+                        </p>
+                      ) : (
+                        <p className="acc-choice__note">
+                          {t.kind === "receipt" ? "سداد بتحويل" : "ردّ مبلغ بتحويل"} · المرجع{" "}
+                          <span className="sting-mono">{t.reference}</span> · السند{" "}
+                          <span className="sting-mono">{t.receipt_number}</span>
+                        </p>
+                      )}
+                      {t.reference_also_in?.length ? (
+                        <p className="acc-choice__note pos-inv__suspect">
+                          ⚠ المرجع نفسه في{" "}
+                          <span className="sting-mono">{t.reference_also_in.join(" · ")}</span> —
+                          تحقّق من كشف البنك.
+                        </p>
+                      ) : null}
                       <p className="acc-choice__note">
                         <DayLabel iso={t.occurred_at} now={now} />{" "}
                         <span className="sting-mono">{hhmm(t.occurred_at)}</span>
@@ -260,7 +340,11 @@ export function MatchingClient() {
                             required
                           />
                           <p className="acc-choice__note">
-                            يُعكس السند بمستند تصحيح ويبقى الدين كما هو.
+                            {!isSale(t)
+                              ? "يُعكس السند بمستند تصحيح ويبقى الدين كما هو."
+                              : t.party_id
+                                ? `يُضاف المبلغ إلى ذمّة ${t.party_name}.`
+                                : "بلا عميل مسمّى: يُسجَّل المبلغ غير محصَّل."}
                           </p>
                           <div className="cat-form__actions">
                             <Button
