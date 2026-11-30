@@ -17,8 +17,9 @@ import type { PushResult } from "@/lib/pos";
 
 const T = "POS-05";
 
-/** وسائل الدفع كشرائح (POS-05/06/07): نقداً · آجل · مختلط — الانتقال بينها لا يفقد السلة. */
-export function PayMethods({ current }: { current: "cash" | "credit" | "mixed" }) {
+/** وسائل الدفع كشرائح (POS-05/06/14/07): نقداً · آجل · تحويل · مختلط — الانتقال بينها لا يفقد السلة
+ * (S-07؛ 0005 §٢٩٦: «تحويل» شريحة مستقلة). */
+export function PayMethods({ current }: { current: "cash" | "credit" | "bank" | "mixed" }) {
   const router = useRouter();
   return (
     <View style={{ flexDirection: ROW_RTL, gap: SPACE["2"], marginBottom: SPACE["3"] }}>
@@ -31,6 +32,11 @@ export function PayMethods({ current }: { current: "cash" | "credit" | "mixed" }
         label={tx("POS-06", "آجلاً على")}
         on={current === "credit"}
         onPress={() => router.replace("/pos/pay-credit")}
+      />
+      <Chip
+        label={tx("shared:features/pos/pay-methods.tsx", "تحويل")}
+        on={current === "bank"}
+        onPress={() => router.replace("/pos/pay-bank")}
       />
       <Chip
         label={tx("POS-07", "مختلط بلا اتصال").slice(0, 5)}

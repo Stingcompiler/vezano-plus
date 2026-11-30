@@ -796,7 +796,7 @@ def test_unmatched_transfers_list_match_not_arrived_and_home(ctx: dict[str, Any]
     co, ho = _owner_client(ctx)
     body = co.get("/api/parties/receipts/unmatched", **ho).json()  # type: ignore[arg-type]
     assert [r["receipt_number"] for r in body["rows"]] == ["R-A", "R-B"]
-    assert body["totals"] == {"count": 2, "receipts_minor": "5000"}
+    assert body["totals"] == {"count": 2, "receipts_minor": "5000", "sales_minor": "0"}
     assert body["rows"][0]["party_name"] == "بنكك الخرطوم"
     home_ = co.get("/api/home", **ho).json()  # type: ignore[arg-type]
     d = [x for x in home_["decisions"] if x["id"] == "parties-unmatched"]

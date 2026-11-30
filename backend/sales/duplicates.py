@@ -84,15 +84,22 @@ def line_payload(line: SaleLine) -> dict[str, Any]:
 
 
 def sale_row(
-    sale: Sale, *, reversed_ids: set[uuid.UUID], device_names: dict[uuid.UUID, str]
+    sale: Sale,
+    *,
+    reversed_ids: set[uuid.UUID],
+    device_names: dict[uuid.UUID, str],
+    party_names: dict[uuid.UUID, str] | None = None,
 ) -> dict[str, Any]:
-    """صف القائمة: الرقم والوقت والعميل والإجمالي ونقداً وآجل ووضع المزامنة وجودة التاريخ."""
+    """صف القائمة: الرقم والوقت والعميل والإجمالي ونقداً وتحويل وآجل ووضع المزامنة وجودة التاريخ."""
     from parties.models import Party
 
     party_name = ""
     if sale.party_id is not None:
-        p = Party.objects.filter(id=sale.party_id).first()
-        party_name = p.name if p else ""
+        if party_names is not None:
+            party_name = party_names.get(sale.party_id, "")
+        else:
+            p = Party.objects.filter(id=sale.party_id).first()
+            party_name = p.name if p else ""
     return {
         "id": str(sale.id),
         "invoice_number": sale.invoice_number,
@@ -119,21 +126,24 @@ def sale_row(
 
 
 def sale_detail(sale: Sale) -> dict[str, Any]:
-    from core.models import Device
+    from core.models import Branch, Device
+    from sales.transfers import payment_payload
 
     names = {d.id: d.name for d in Device.objects.filter(id=sale.device_id)}
     row = sale_row(sale, reversed_ids=_reversed_ids([sale.id]), device_names=names)
     row["lines"] = [line_payload(ln) for ln in sale.lines.order_by("sort_order", "id")]
-    row["payments"] = [
-        {
-            "method": p.method,
-            "amount_minor": str(p.amount_minor),
-            "reference": p.reference,
-            "received_minor": str(p.received_minor) if p.received_minor is not None else "",
-            "change_minor": str(p.change_minor) if p.change_minor is not None else "",
-        }
-        for p in sale.payments.order_by("id")
-    ]
+    # سطر «خصم» في التفاصيل (S-15): القيمة ونوعها وسببها — لماذا الإجمالي أقل من السطور
+    row["discount_mode"] = sale.discount_mode
+    row["discount_value"] = sale.discount_value
+    row["discount_reason"] = sale.discount_reason
+    branch = Branch.objects.filter(id=sale.branch_id).first()
+    row["branch_name"] = branch.name if branch else ""
+    payments = list(sale.payments.order_by("id"))
+    row["payments"] = [payment_payload(p) for p in payments]
+    # حقل «تحويل» (S-07): المرجع ووضع المطابقة — بلا «غير مطابق» للزبون، والقرار في PTY-10
+    bank = next((p for p in payments if p.method == "bank"), None)
+    row["bank_reference"] = bank.reference if bank else ""
+    row["bank_state"] = payment_payload(bank)["bank_state"] if bank else ""
     rev = sale.reversals.first()
     row["reversal"] = reversal_payload(rev) if rev else None
     # المرتجعات على الفاتورة: لكل سطر ما رُدّ سابقاً (السقف التراكمي — ACC-11) والمستندات
@@ -197,22 +207,51 @@ class ListScope:
     device_id: uuid.UUID | None
 
 
-def list_sales(
-    scope: ListScope, *, since: datetime, until: datetime | None = None
-) -> list[dict[str, Any]]:
-    from core.models import Device
+#: سقف صفوف القائمة — البحث يضيّقها ولا يرفعه
+LIST_LIMIT = 500
 
-    qs = Sale.objects.filter(occurred_at__gte=since)
+
+def list_sales(
+    scope: ListScope,
+    *,
+    since: datetime | None,
+    until: datetime | None = None,
+    q: str = "",
+) -> list[dict[str, Any]]:
+    """الفواتير في المدى بنطاق المشاهد، الأحدث أولاً. `q` يبحث في رقم الفاتورة واسم العميل (S-15؛
+    0005 §٢٩٦) — والمدمَج في غيره يُوجد باسم الوارث أيضاً."""
+    from django.db.models import Q
+
+    from core.models import Device
+    from parties.models import Party
+
+    qs = Sale.objects.all()
+    if since is not None:
+        qs = qs.filter(occurred_at__gte=since)
     if until is not None:
         qs = qs.filter(occurred_at__lt=until)
     if scope.branch_ids is not None:
         qs = qs.filter(branch_id__in=scope.branch_ids)
     if scope.device_id is not None:
         qs = qs.filter(device_id=scope.device_id)
-    sales = list(qs.order_by("-occurred_at")[:500])
+    needle = q.strip()
+    if needle:
+        party_ids = list(
+            Party.objects.filter(
+                Q(name__icontains=needle) | Q(merged_into__name__icontains=needle)
+            ).values_list("id", flat=True)
+        )
+        qs = qs.filter(Q(invoice_number__icontains=needle) | Q(party_id__in=party_ids))
+    sales = list(qs.order_by("-occurred_at")[:LIST_LIMIT])
     reversed_ids = _reversed_ids(s.id for s in sales)
     names = {d.id: d.name for d in Device.objects.filter(id__in={s.device_id for s in sales})}
-    return [sale_row(s, reversed_ids=reversed_ids, device_names=names) for s in sales]
+    parties = {
+        p.id: p.name for p in Party.objects.filter(id__in={s.party_id for s in sales if s.party_id})
+    }
+    return [
+        sale_row(s, reversed_ids=reversed_ids, device_names=names, party_names=parties)
+        for s in sales
+    ]
 
 
 def last_sale_at(scope: ListScope) -> datetime | None:

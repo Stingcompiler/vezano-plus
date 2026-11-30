@@ -1,7 +1,7 @@
 "use client";
 
 import { type LocalSale, readSales } from "@sting/sync-core";
-import { Button, formatMinor, Frame, Notice, Status, Table } from "@sting/ui-web";
+import { Button, formatMinor, Frame, Notice, Status, Table, TextField } from "@sting/ui-web";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -22,7 +22,7 @@ import { pushWithTransition, vtName } from "@/lib/motion/view-transition";
 type State =
   "ready" | "loading" | "empty" | "offline" | "stale" | "pending_sync" | "permission_denied";
 
-type Range = "today" | "week";
+type Range = "today" | "week" | "custom";
 type SyncFilter = "all" | "pending";
 
 /** صف كما يعيده `GET /api/sales` (فواتير الأجهزة الأخرى تلحق موسومة). */
@@ -54,6 +54,9 @@ interface ListData {
   readonly branch_name: string;
   readonly as_of: string;
   readonly range: Range;
+  readonly from?: string;
+  readonly to?: string;
+  readonly q?: string;
   readonly rows: readonly ServerSale[];
   readonly totals: { readonly count: number; readonly total_minor: string } | null;
   readonly last_sale_at: string;
@@ -71,6 +74,7 @@ export interface Row {
   readonly partyName: string;
   readonly totalMinor: string;
   readonly cashMinor: string;
+  readonly bankMinor: string;
   readonly creditMinor: string;
   readonly sync: RowSync;
   readonly dateSuspect: boolean;
@@ -150,6 +154,7 @@ async function localRows(): Promise<Row[]> {
       partyName: s.party_name,
       totalMinor: s.total_minor,
       cashMinor: s.cash_minor,
+      bankMinor: s.bank_minor,
       creditMinor: s.credit_minor,
       sync: st === "synced" ? "synced" : st === "pending" ? "pending" : "local",
       dateSuspect: localDateSuspect(s),
@@ -167,6 +172,7 @@ const serverRow = (s: ServerSale): Row => ({
   partyName: s.party_name,
   totalMinor: s.total_minor,
   cashMinor: s.cash_minor,
+  bankMinor: s.bank_minor,
   creditMinor: s.credit_minor,
   sync: s.sync_state,
   dateSuspect: s.date_suspect,
@@ -197,6 +203,20 @@ function Chip({
   );
 }
 
+/** يوم محلي `YYYY-MM-DD` لوقت ISO — للمدى المخصّص على فواتير الجهاز. */
+function localDay(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** بحث الشاشة (S-15): جزء من رقم الفاتورة أو اسم العميل، بلا تمييز حالة الحروف. */
+export function matchesQuery(r: { number: string; partyName: string }, q: string): boolean {
+  const n = q.trim().toLowerCase();
+  if (!n) return true;
+  return r.number.toLowerCase().includes(n) || r.partyName.toLowerCase().includes(n);
+}
+
 /**
  * POS-09 — قائمة الفواتير (03-D2 ready · 42-D34 loading/empty/offline/stale/pending_sync/
  * permission_denied): المحلي فوراً وفواتير الأجهزة الأخرى تلحق موسومة؛ عمود وضع المزامنة لكل
@@ -210,6 +230,11 @@ export function InvoicesClient() {
   const [range, setRange] = useState<Range>("today");
   const [allBranches, setAllBranches] = useState(false);
   const [syncFilter, setSyncFilter] = useState<SyncFilter>("all");
+  // البحث والمدى المخصّص (S-15؛ 0005 §٢٩٦): البحث في كل التواريخ ما لم يُختر مدى مخصّص
+  const [query, setQuery] = useState("");
+  const [q, setQ] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [local, setLocal] = useState<readonly Row[] | null>(null);
   const [data, setData] = useState<ListData | null>(null);
   const [cached, setCached] = useState<ListData | null>(null);
@@ -221,14 +246,23 @@ export function InvoicesClient() {
   appRef.current = app;
   const now = new Date();
 
+  const customReady = range === "custom" && Boolean(from && to) && from <= to;
   const fetchServer = useCallback(
-    async (r: Range, all: boolean) => {
+    async (r: Range, all: boolean, search: string, f: string, t: string) => {
       if (!online) return;
+      if (r === "custom" && (!f || !t || f > t)) return;
       setFetching(true);
       setFailed(false);
       try {
         const { data, response } = await api().GET("/api/sales", {
-          params: { query: { range: r, branch: all ? "all" : "mine" } },
+          params: {
+            query: {
+              range: r,
+              branch: all ? "all" : "mine",
+              ...(r === "custom" ? { from: f, to: t } : {}),
+              ...(search ? { q: search } : {}),
+            },
+          },
         });
         // العقد لا يصف الجسم (responses: None) — الشكل من الخادم مباشرةً
         const body: ListData | undefined = data;
@@ -266,17 +300,34 @@ export function InvoicesClient() {
     })();
   }, [router]);
 
+  // الكتابة في البحث لا تطلب الخادم مع كل حرف
   useEffect(() => {
-    void fetchServer(range, allBranches);
-  }, [fetchServer, range, allBranches]);
+    const t = setTimeout(() => setQ(query.trim()), 300);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  useEffect(() => {
+    void fetchServer(range, allBranches, q, from, to);
+  }, [fetchServer, range, allBranches, q, from, to]);
 
   const server = data ?? cached;
   const localIds = new Set((local ?? []).map((r) => r.id));
   const sinceMs = dayOf(now) - (range === "week" ? 6 : 0) * 86_400_000;
+  const inRange = (r: Row) =>
+    range === "custom"
+      ? customReady && localDay(r.occurredAt) >= from && localDay(r.occurredAt) <= to
+      : q
+        ? true
+        : new Date(r.occurredAt).getTime() >= sinceMs;
+  // ما يعيده الخادم يطابق المدى والبحث المطلوبين؛ نسخته المخزَّنة قد تكون لمدى آخر فتُرشَّح هنا أيضاً
   let rows: Row[] = [
-    ...(local ?? []).filter((r) => new Date(r.occurredAt).getTime() >= sinceMs),
+    ...(local ?? []),
     ...(server?.rows ?? []).filter((s) => !localIds.has(s.id)).map(serverRow),
-  ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  ]
+    .filter((r) => inRange(r) && matchesQuery(r, q))
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  const rangeError =
+    range === "custom" && from && to && from > to ? "تاريخ البداية بعد النهاية." : undefined;
   if (syncFilter === "pending")
     rows = rows.filter((r) => r.sync === "local" || r.sync === "pending");
   const isCashier = server ? server.scope === "device" : false;
@@ -330,6 +381,8 @@ export function InvoicesClient() {
     { key: "party", header: "العميل", render: (r: Row) => r.partyName || "نقدي" },
     { key: "total", header: "الإجمالي", mono: true, render: (r: Row) => formatMinor(r.totalMinor) },
     { key: "cash", header: "نقداً", mono: true, render: (r: Row) => formatMinor(r.cashMinor) },
+    // عمود «تحويل» (S-07): فاتورة «بنكك» لا تظهر «نقداً 0.00 · آجل 0.00» بلا ذكر للتحويل
+    { key: "bank", header: "تحويل", mono: true, render: (r: Row) => formatMinor(r.bankMinor) },
     { key: "credit", header: "آجل", mono: true, render: (r: Row) => formatMinor(r.creditMinor) },
     { key: "sync", header: "المزامنة", render: (r: Row) => <SyncCell sync={r.sync} /> },
     {
@@ -366,6 +419,9 @@ export function InvoicesClient() {
                 <Chip on={range === "week"} onClick={() => setRange("week")}>
                   هذا الأسبوع
                 </Chip>
+                <Chip on={range === "custom"} onClick={() => setRange("custom")}>
+                  مدى مخصّص
+                </Chip>
               </div>
               <div className="pos-chips" role="group" aria-label="الفرع">
                 <Chip
@@ -396,6 +452,32 @@ export function InvoicesClient() {
                   معلّق فقط
                 </Chip>
               </div>
+            </div>
+
+            <div className="pos-inv__search">
+              <TextField
+                label="بحث برقم الفاتورة أو اسم العميل"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                hint="يبحث في كل التواريخ ما لم تختر مدى مخصّصاً."
+              />
+              {range === "custom" ? (
+                <>
+                  <TextField
+                    label="من"
+                    kind="date"
+                    value={from}
+                    onChange={(e) => setFrom(e.target.value)}
+                  />
+                  <TextField
+                    label="إلى"
+                    kind="date"
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                    error={rangeError}
+                  />
+                </>
+              ) : null}
             </div>
 
             {state === "permission_denied" ? (
@@ -442,7 +524,9 @@ export function InvoicesClient() {
             ) : null}
             {state === "empty" ? (
               <Notice kind="empty" title="لا فواتير">
-                {lastSaleAt ? (
+                {q ? (
+                  <p className="acc-lead">لا فواتير بهذا البحث.</p>
+                ) : lastSaleAt ? (
                   <p className="acc-lead">
                     لا فواتير في هذا المدى — آخرها <DayLabel iso={lastSaleAt} now={now} />
                   </p>
@@ -475,8 +559,12 @@ export function InvoicesClient() {
               {canTotals ? (
                 <>
                   <span>
-                    <span className="sting-mono">{liveRows.length}</span> فواتير · إجمالي{" "}
-                    {range === "today" ? "اليوم" : "الأسبوع"}{" "}
+                    <span className="sting-mono">{liveRows.length}</span> فواتير ·{" "}
+                    {q || range === "custom"
+                      ? "إجمالي النتائج"
+                      : range === "today"
+                        ? "إجمالي اليوم"
+                        : "إجمالي الأسبوع"}{" "}
                     <span className="sting-mono">{formatMinor(total.toString())}</span>
                     {server ? (
                       <>

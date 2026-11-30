@@ -12092,7 +12092,7 @@
     "/api/sales": {
       "get": {
         "operationId": "sales_retrieve",
-        "description": "POS-09: الفواتير في مدى (اليوم/الأسبوع) بنطاق المشاهد؛ المجاميع لمن يرى المال (REP-01\nبصلاحيته) — والقائمة قائمة مراجعة لحظية لا تقرير أداء.",
+        "description": "POS-09: الفواتير في مدى (اليوم/الأسبوع/مخصّص) بنطاق المشاهد؛ المجاميع لمن يرى المال (REP-01\nبصلاحيته) — والقائمة قائمة مراجعة لحظية لا تقرير أداء. البحث `q` برقم الفاتورة أو اسم العميل\nفي كل التواريخ، أو في المدى المخصّص إن اختير (S-15؛ 0005 §٢٩٦).",
         "parameters": [
           {
             "in": "query",
@@ -12103,7 +12103,28 @@
           },
           {
             "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "range",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
             "schema": {
               "type": "string"
             }
@@ -12120,6 +12141,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "No response body"
           },
           "403": {
             "description": "No response body"
@@ -12266,6 +12290,93 @@
             "description": "No response body"
           },
           "409": {
+            "description": "No response body"
+          }
+        }
+      }
+    },
+    "/api/sales/payments/{payment_id}/match": {
+      "post": {
+        "operationId": "sales_payments_match_create",
+        "description": "«مطابق»: وصل تحويل البيع إلى الحساب — تأكيد بلا أثر على رقم.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": ["sales"],
+        "responses": {
+          "200": {
+            "description": "No response body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostSalesPaymentsByPaymentIdMatchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No response body"
+          },
+          "403": {
+            "description": "No response body"
+          },
+          "404": {
+            "description": "No response body"
+          }
+        }
+      }
+    },
+    "/api/sales/payments/{payment_id}/not-arrived": {
+      "post": {
+        "operationId": "sales_payments_not_arrived_create",
+        "description": "«لم يصل» بسبب: المبلغ دينٌ على عميل الفاتورة المسمّى، وإلا غير محصَّل معلَناً.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": ["sales"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotArrived"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "No response body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostSalesPaymentsByPaymentIdNotArrivedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No response body"
+          },
+          "403": {
+            "description": "No response body"
+          },
+          "404": {
             "description": "No response body"
           }
         }
@@ -14362,6 +14473,16 @@
         "enum": ["now", "after_upload"],
         "type": "string",
         "description": "* `now` - now\n* `after_upload` - after_upload"
+      },
+      "NotArrived": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "default": "",
+            "maxLength": 300
+          }
+        }
       },
       "Notices": {
         "type": "object",
@@ -50898,22 +51019,36 @@
                 "reference": {
                   "type": "string"
                 },
+                "reference_also_in": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "sale_id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
                 "user_name": {
                   "type": "string"
                 }
               },
               "required": [
-                "amount_minor",
-                "branch_name",
-                "business_date",
                 "id",
+                "source",
+                "receipt_number",
                 "kind",
-                "occurred_at",
                 "party_id",
                 "party_name",
-                "receipt_number",
+                "amount_minor",
                 "reference",
-                "user_name"
+                "business_date",
+                "occurred_at",
+                "user_name",
+                "branch_name",
+                "reference_also_in"
               ],
               "type": "object"
             },
@@ -50927,13 +51062,16 @@
               },
               "receipts_minor": {
                 "type": "string"
+              },
+              "sales_minor": {
+                "type": "string"
               }
             },
-            "required": ["count", "receipts_minor"],
+            "required": ["count", "receipts_minor", "sales_minor"],
             "type": "object"
           }
         },
-        "required": ["computed_at", "rows", "totals"],
+        "required": ["rows", "totals", "computed_at"],
         "type": "object"
       },
       "GetPartiesStatementExportsByExportIdResponse": {
@@ -61661,11 +61799,17 @@
           "can_totals": {
             "type": "boolean"
           },
+          "from": {
+            "type": "string"
+          },
           "last_sale_at": {
             "type": "string"
           },
+          "q": {
+            "type": "string"
+          },
           "range": {
-            "enum": ["today", "week"],
+            "enum": ["today", "week", "custom"],
             "type": "string"
           },
           "role_name": {
@@ -61771,6 +61915,9 @@
             "enum": ["all", "branch", "device"],
             "type": "string"
           },
+          "to": {
+            "type": "string"
+          },
           "totals": {
             "anyOf": [
               {
@@ -61802,6 +61949,9 @@
           "branches",
           "as_of",
           "range",
+          "from",
+          "to",
+          "q",
           "rows",
           "totals",
           "last_sale_at"
@@ -61814,7 +61964,16 @@
           "bank_minor": {
             "type": "string"
           },
+          "bank_reference": {
+            "type": "string"
+          },
+          "bank_state": {
+            "type": "string"
+          },
           "branch_id": {
+            "type": "string"
+          },
+          "branch_name": {
             "type": "string"
           },
           "business_date": {
@@ -61836,6 +61995,15 @@
             "type": "string"
           },
           "discount_minor": {
+            "type": "string"
+          },
+          "discount_mode": {
+            "type": "string"
+          },
+          "discount_reason": {
+            "type": "string"
+          },
+          "discount_value": {
             "type": "string"
           },
           "exceeds_discount_cap": {
@@ -61918,10 +62086,31 @@
                 "amount_minor": {
                   "type": "string"
                 },
+                "bank_state": {
+                  "type": "string"
+                },
                 "change_minor": {
                   "type": "string"
                 },
+                "id": {
+                  "type": "string"
+                },
+                "matched_at": {
+                  "type": "string"
+                },
+                "matched_by_name": {
+                  "type": "string"
+                },
                 "method": {
+                  "type": "string"
+                },
+                "not_arrived_at": {
+                  "type": "string"
+                },
+                "not_arrived_by_name": {
+                  "type": "string"
+                },
+                "not_arrived_reason": {
                   "type": "string"
                 },
                 "received_minor": {
@@ -61931,7 +62120,20 @@
                   "type": "string"
                 }
               },
-              "required": ["method", "amount_minor", "reference", "received_minor", "change_minor"],
+              "required": [
+                "id",
+                "method",
+                "amount_minor",
+                "reference",
+                "received_minor",
+                "change_minor",
+                "bank_state",
+                "matched_at",
+                "matched_by_name",
+                "not_arrived_at",
+                "not_arrived_by_name",
+                "not_arrived_reason"
+              ],
               "type": "object"
             },
             "type": "array"
@@ -62063,7 +62265,13 @@
           "date_suspect",
           "sync_state",
           "lines",
+          "discount_mode",
+          "discount_value",
+          "discount_reason",
+          "branch_name",
           "payments",
+          "bank_reference",
+          "bank_state",
           "reversal",
           "returns",
           "kept_of"
@@ -62429,7 +62637,16 @@
               "bank_minor": {
                 "type": "string"
               },
+              "bank_reference": {
+                "type": "string"
+              },
+              "bank_state": {
+                "type": "string"
+              },
               "branch_id": {
+                "type": "string"
+              },
+              "branch_name": {
                 "type": "string"
               },
               "business_date": {
@@ -62451,6 +62668,15 @@
                 "type": "string"
               },
               "discount_minor": {
+                "type": "string"
+              },
+              "discount_mode": {
+                "type": "string"
+              },
+              "discount_reason": {
+                "type": "string"
+              },
+              "discount_value": {
                 "type": "string"
               },
               "exceeds_discount_cap": {
@@ -62533,10 +62759,31 @@
                     "amount_minor": {
                       "type": "string"
                     },
+                    "bank_state": {
+                      "type": "string"
+                    },
                     "change_minor": {
                       "type": "string"
                     },
+                    "id": {
+                      "type": "string"
+                    },
+                    "matched_at": {
+                      "type": "string"
+                    },
+                    "matched_by_name": {
+                      "type": "string"
+                    },
                     "method": {
+                      "type": "string"
+                    },
+                    "not_arrived_at": {
+                      "type": "string"
+                    },
+                    "not_arrived_by_name": {
+                      "type": "string"
+                    },
+                    "not_arrived_reason": {
                       "type": "string"
                     },
                     "received_minor": {
@@ -62547,11 +62794,18 @@
                     }
                   },
                   "required": [
+                    "id",
                     "method",
                     "amount_minor",
                     "reference",
                     "received_minor",
-                    "change_minor"
+                    "change_minor",
+                    "bank_state",
+                    "matched_at",
+                    "matched_by_name",
+                    "not_arrived_at",
+                    "not_arrived_by_name",
+                    "not_arrived_reason"
                   ],
                   "type": "object"
                 },
@@ -62650,7 +62904,13 @@
               "date_suspect",
               "sync_state",
               "lines",
+              "discount_mode",
+              "discount_value",
+              "discount_reason",
+              "branch_name",
               "payments",
+              "bank_reference",
+              "bank_state",
               "reversal",
               "returns",
               "kept_of"
@@ -62659,6 +62919,243 @@
           }
         },
         "required": ["decision", "decided_by_name", "second"],
+        "type": "object"
+      },
+      "PostSalesPaymentsByPaymentIdMatchResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "invoice_number": {
+            "type": "string"
+          },
+          "party": {
+            "type": "null"
+          },
+          "payment": {
+            "additionalProperties": false,
+            "properties": {
+              "amount_minor": {
+                "type": "string"
+              },
+              "bank_state": {
+                "type": "string"
+              },
+              "change_minor": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "matched_at": {
+                "type": "string"
+              },
+              "matched_by_name": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "not_arrived_at": {
+                "type": "string"
+              },
+              "not_arrived_by_name": {
+                "type": "string"
+              },
+              "not_arrived_reason": {
+                "type": "string"
+              },
+              "received_minor": {
+                "type": "string"
+              },
+              "reference": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "method",
+              "amount_minor",
+              "reference",
+              "received_minor",
+              "change_minor",
+              "bank_state",
+              "matched_at",
+              "matched_by_name",
+              "not_arrived_at",
+              "not_arrived_by_name",
+              "not_arrived_reason"
+            ],
+            "type": "object"
+          },
+          "sale_id": {
+            "type": "string"
+          }
+        },
+        "required": ["payment", "sale_id", "invoice_number", "party"],
+        "type": "object"
+      },
+      "PostSalesPaymentsByPaymentIdNotArrivedResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "invoice_number": {
+            "type": "string"
+          },
+          "party": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "aliases": {
+                    "items": {},
+                    "type": "array"
+                  },
+                  "balance_as_of": {
+                    "type": "string"
+                  },
+                  "balance_minor": {
+                    "type": "string"
+                  },
+                  "credit_limit_minor": {
+                    "type": "string"
+                  },
+                  "deactivated_at": {
+                    "type": "string"
+                  },
+                  "distinct_from_id": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "is_active": {
+                    "type": "boolean"
+                  },
+                  "is_customer": {
+                    "type": "boolean"
+                  },
+                  "is_supplier": {
+                    "type": "boolean"
+                  },
+                  "last_movement_at": {
+                    "type": "string"
+                  },
+                  "last_sale_at": {
+                    "type": "string"
+                  },
+                  "market_linked": {
+                    "type": "boolean"
+                  },
+                  "merged_into": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "name_normalized": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "phone": {
+                    "type": "string"
+                  },
+                  "supplier_owed_minor": {
+                    "type": "string"
+                  },
+                  "updated_at": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "name_normalized",
+                  "phone",
+                  "aliases",
+                  "note",
+                  "credit_limit_minor",
+                  "is_customer",
+                  "is_supplier",
+                  "distinct_from_id",
+                  "merged_into",
+                  "balance_minor",
+                  "balance_as_of",
+                  "last_sale_at",
+                  "is_active",
+                  "deactivated_at",
+                  "updated_at",
+                  "supplier_owed_minor",
+                  "last_movement_at",
+                  "market_linked"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payment": {
+            "additionalProperties": false,
+            "properties": {
+              "amount_minor": {
+                "type": "string"
+              },
+              "bank_state": {
+                "type": "string"
+              },
+              "change_minor": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "matched_at": {
+                "type": "string"
+              },
+              "matched_by_name": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "not_arrived_at": {
+                "type": "string"
+              },
+              "not_arrived_by_name": {
+                "type": "string"
+              },
+              "not_arrived_reason": {
+                "type": "string"
+              },
+              "received_minor": {
+                "type": "string"
+              },
+              "reference": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "method",
+              "amount_minor",
+              "reference",
+              "received_minor",
+              "change_minor",
+              "bank_state",
+              "matched_at",
+              "matched_by_name",
+              "not_arrived_at",
+              "not_arrived_by_name",
+              "not_arrived_reason"
+            ],
+            "type": "object"
+          },
+          "sale_id": {
+            "type": "string"
+          }
+        },
+        "required": ["payment", "sale_id", "invoice_number", "party"],
         "type": "object"
       },
       "GetSearchResponse": {

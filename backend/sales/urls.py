@@ -16,4 +16,14 @@ urlpatterns = [
         views.DuplicateReportView.as_view(),
         name="sales-duplicate-report",
     ),
+    path(
+        "sales/payments/<uuid:payment_id>/match",
+        views.SalePaymentMatchView.as_view(),
+        name="sales-payment-match",
+    ),
+    path(
+        "sales/payments/<uuid:payment_id>/not-arrived",
+        views.SalePaymentNotArrivedView.as_view(),
+        name="sales-payment-not-arrived",
+    ),
 ]

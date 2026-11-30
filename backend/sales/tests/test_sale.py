@@ -155,6 +155,8 @@ def sale_op(
                             if m == "cash"
                             else {}
                         ),
+                        # الخادم يشترط مرجع التحويل (0005 §٢٩٦)
+                        **({"reference": f"TRF-{mid[:8]}"} if m == "bank" else {}),
                     },
                 }
                 for m, a in pays

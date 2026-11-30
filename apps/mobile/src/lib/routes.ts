@@ -35,6 +35,7 @@ export const ROUTES: readonly Row[] = [
   exact("/pos/pay"),
   exact("/pos/pay/credit", "/pos/pay-credit"),
   exact("/pos/pay/mixed", "/pos/pay-mixed"),
+  exact("/pos/pay/bank", "/pos/pay-bank"),
   exact("/pos/invoices"),
   exact("/pos/duplicates"),
   param("/pos/receipt/:id", (id) => `/pos/receipt/${id}`),

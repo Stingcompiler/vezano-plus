@@ -6,6 +6,7 @@ import {
   type LocalSale,
   readSale,
   readSalePrints,
+  readShift,
   recordSalePrint,
   unitDisplay,
 } from "@sting/sync-core";
@@ -43,8 +44,17 @@ import { PosNav } from "./pos-nav";
 
 type State = "saved_local" | "pending_sync" | "synced" | "success" | "server_error";
 
-/** سطور الإيصال من البيع المحفوظ — الكميات والمبالغ بأرقام لاتينية في mono. */
-export function receiptLines(sale: LocalSale): ReceiptLine[] {
+/** من باع وأين — يُطبعان في ذيل الإيصال (S-16؛ 0005 §٢٩٦). */
+export interface ReceiptWho {
+  readonly branchName?: string | undefined;
+}
+
+/**
+ * سطور الإيصال من البيع المحفوظ — الكميات والمبالغ بأرقام لاتينية في mono. النقد بمستلَمه وباقيه،
+ * والتحويل «تحويل بنكي» بمرجعه بلا «غير مطابق» (المطابقة قرار داخلي لا يعني الزبون)، ثم الكاشير
+ * والفرع (S-07، S-16؛ 0005 §٢٩٦).
+ */
+export function receiptLines(sale: LocalSale, who: ReceiptWho = {}): ReceiptLine[] {
   const lines: ReceiptLine[] = sale.lines.map((l) => ({
     // «سكر — 1 كغ»: الكمية بلا أصفار زائدة على الورقة (1 لا 1.000)
     label: `${l.item_name} — ${formatQty(l.qty_milli, l.decimal_places as 0 | 1 | 2 | 3)
@@ -56,20 +66,26 @@ export function receiptLines(sale: LocalSale): ReceiptLine[] {
   if (BigInt(sale.discount_minor) > 0n)
     lines.push({ label: "خصم", value: `−${formatMinor(sale.discount_minor)}`, mono: true });
   lines.push({ label: "الإجمالي", value: formatMinor(sale.total_minor), mono: true, strong: true });
-  if (BigInt(sale.cash_minor) > 0n)
+  if (BigInt(sale.cash_minor) > 0n) {
     lines.push({ label: "نقداً", value: formatMinor(sale.cash_minor), mono: true });
+    if (sale.received_minor) {
+      lines.push({ label: "المستلَم", value: formatMinor(sale.received_minor), mono: true });
+      lines.push({ label: "الباقي", value: formatMinor(sale.change_minor || "0"), mono: true });
+    }
+  }
   if (BigInt(sale.credit_minor) > 0n)
     lines.push({
       label: `آجل — ${sale.party_name}`,
       value: formatMinor(sale.credit_minor),
       mono: true,
     });
-  if (BigInt(sale.bank_minor) > 0n)
-    lines.push({
-      label: "تحويل بنكي — مسجَّل غير مطابق",
-      value: formatMinor(sale.bank_minor),
-      mono: true,
-    });
+  if (BigInt(sale.bank_minor) > 0n) {
+    lines.push({ label: "تحويل بنكي", value: formatMinor(sale.bank_minor), mono: true });
+    if (sale.bank_reference)
+      lines.push({ label: "· المرجع", value: sale.bank_reference, mono: true });
+  }
+  if (sale.user_name) lines.push({ label: "الكاشير", value: sale.user_name, mono: false });
+  if (who.branchName) lines.push({ label: "الفرع", value: who.branchName, mono: false });
   return lines;
 }
 
@@ -87,6 +103,7 @@ export function ReceiptClient({ saleId }: { saleId: string }) {
   const [op, setOp] = useState<StoredOperation | null>(null);
   const [lastPush, setLastPush] = useState<LastPush | null>(null);
   const [shop, setShop] = useState("");
+  const [branchName, setBranchName] = useState("");
   const [prints, setPrints] = useState<string[]>([]);
   const [printFailed, setPrintFailed] = useState(false);
   const appRef = useRef(app);
@@ -101,6 +118,7 @@ export function ReceiptClient({ saleId }: { saleId: string }) {
     if (s) {
       setOp(await storage.read((tx) => tx.getOperation(s.operation_id)));
       setPrints(await readSalePrints(storage, s.id));
+      setBranchName((await readShift(storage, s.shift_id))?.branch_name ?? "");
     }
     setLastPush(await readLastPush());
     setShop((await readHomeCache())?.summary.tenant_name ?? "");
@@ -160,7 +178,11 @@ export function ReceiptClient({ saleId }: { saleId: string }) {
       title: "فاتورة",
       number: sale.invoice_number,
       dateLabel: `${sale.business_date} ${hhmm(sale.occurred_at)}`,
-      lines: receiptLines(sale).map((l) => ({ label: l.label, value: l.value, strong: l.strong })),
+      lines: receiptLines(sale, { branchName }).map((l) => ({
+        label: l.label,
+        value: l.value,
+        strong: l.strong,
+      })),
       copy: prints.length > 0,
     });
     if (out === "failed" || out === "unknown") {
@@ -295,7 +317,7 @@ export function ReceiptClient({ saleId }: { saleId: string }) {
                   title="فاتورة"
                   number={sale.invoice_number}
                   dateLabel={`${sale.business_date} ${hhmm(sale.occurred_at)}`}
-                  lines={receiptLines(sale)}
+                  lines={receiptLines(sale, { branchName })}
                   copy={prints.length > 0}
                   footer={opState !== "synced" ? <span>محفوظ على الجهاز</span> : null}
                 />
