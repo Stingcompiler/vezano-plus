@@ -340,3 +340,78 @@ def test_invoice_with_a_return_cannot_be_reversed(ctx: dict[str, Any]) -> None:
     assert r.status_code == 409 and r.json()["detail"] == "sale_has_returns"
     with tenant_context(ctx["tenant"].id):
         assert not second.reversals.exists()
+
+
+# ---------------------------------------------------------------- مرتجع بعد «لم يصل» (0005 §٢٩٩)
+
+
+def _unreceived_bank_sale(c: dict[str, Any], invoice: str, **kw: Any) -> Sale:
+    """فاتورة بتحويل قرّر المالك أنه «لم يصل» (S-07؛ 0005 §٢٩٦)."""
+    from sales import transfers
+    from sales.models import Payment
+
+    op = sale_op(c, invoice=invoice, **kw)
+    for m in op["members"]:
+        if m["entity"] == "sales.Payment" and m["payload"]["method"] == "bank":
+            m["payload"]["reference"] = f"BNK-{invoice}"
+    assert do_push(c, op) == ["accepted"]
+    with tenant_context(c["tenant"].id):
+        sale: Sale = Sale.objects.get(invoice_number=invoice)
+        pay = Payment.objects.get(sale=sale, method="bank")
+        transfers.mark_not_arrived(pay, reason="لم يصل التحويل إلى الحساب", actor=c["owner"])
+    return sale
+
+
+def test_return_after_not_arrived_reduces_customer_debt_not_a_transfer(ctx: dict[str, Any]) -> None:
+    """تحويل 100.00 «لم يصل» صار ديناً على العميل. المرتجع لا يردّ تحويلاً لمال لم يصل: يُخصم من
+    الذمّة أولاً. جهاز لا يعرف القرار فأعلن «تحويلاً» يُحجر `return_refund_mismatch` والدين باقٍ."""
+    sid = str(uuid.uuid4())
+    _open_shift(ctx, sid)
+    party = _party(ctx)
+    sale = _unreceived_bank_sale(
+        ctx,
+        "INV-NA",
+        qty="2000",
+        price="5000",
+        party_id=str(party.id),
+        payments=[("bank", "10000")],
+        shift_id=sid,
+    )
+    assert _balance(ctx, party) == "10000"
+    c = Client()
+    body = c.get(f"/api/sales/{sale.id}", HTTP_AUTHORIZATION=f"Bearer {ctx['access']}").json()
+    assert body["bank_not_arrived_minor"] == "10000"
+    as_bank = ret_op(ctx, sale, qty="1000", value=5000, parts=(0, 5000, 0), shift_id=sid)
+    assert do_push(ctx, as_bank) == ["conflicted"]
+    assert _held(ctx) == ["return_refund_mismatch"] and _balance(ctx, party) == "10000"
+    ok = ret_op(ctx, sale, qty="1000", value=5000, parts=(5000, 0, 0), shift_id=sid)
+    assert do_push(ctx, ok) == ["accepted"]
+    assert _balance(ctx, party) == "5000" and _refunds(ctx, sid) == 0
+
+
+def test_return_after_not_arrived_without_customer_pays_nothing_out(ctx: dict[str, Any]) -> None:
+    """بلا عميل: التحويل الذي لم يصل غير محصَّل. المرتجع يُخصم منه (الجزء الآجل) فلا يخرج مال، ولا
+    ذمّة لأحد. والمختلط (نقد 40.00 + تحويل لم يصل 60.00): غير المحصَّل أولاً ثم النقد."""
+    sid = str(uuid.uuid4())
+    _open_shift(ctx, sid)
+    sale = _unreceived_bank_sale(
+        ctx,
+        "INV-NB",
+        qty="2000",
+        price="5000",
+        payments=[("cash", "4000"), ("bank", "6000")],
+        shift_id=sid,
+    )
+    as_bank = ret_op(ctx, sale, qty="1000", value=5000, parts=(0, 5000, 0), shift_id=sid)
+    assert do_push(ctx, as_bank) == ["conflicted"]
+    first = ret_op(ctx, sale, qty="1000", value=5000, parts=(5000, 0, 0), shift_id=sid)
+    assert do_push(ctx, first) == ["accepted"]
+    second = ret_op(ctx, sale, qty="1000", value=5000, parts=(1000, 0, 4000), shift_id=sid)
+    assert do_push(ctx, second) == ["accepted"]
+    assert _refunds(ctx, sid) == 4000
+    with tenant_context(ctx["tenant"].id):
+        rows = sorted(
+            (r.credit_minor, r.bank_minor, r.cash_minor) for r in SaleReturn.objects.all()
+        )
+        assert rows == [(1000, 0, 4000), (5000, 0, 0)]
+        assert all(r.party_id is None for r in SaleReturn.objects.all())

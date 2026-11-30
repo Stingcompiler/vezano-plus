@@ -90,9 +90,12 @@ export function returnDocLines(ret: LocalReturn, who: { branchName?: string } = 
     lines.push({ label: tx(R, "رُدّ نقداً"), value: formatMinorShort(ret.cash_minor) });
   if (BigInt(ret.credit_minor) > 0n)
     lines.push({
-      label: ret.party_name
-        ? `${tx(R, "خُصم من الذمّة —")} ${ret.party_name}`
-        : tx(R, "خُصم من الذمّة"),
+      // بلا عميل لا ذمّة: الجزء الآجل تحويل «لم يصل» يُخصم مما لم يُحصَّل (0005 §٢٩٩)
+      label: !ret.party_id
+        ? tx(R, "خُصم مما لم يُحصَّل")
+        : ret.party_name
+          ? `${tx(R, "خُصم من الذمّة —")} ${ret.party_name}`
+          : tx(R, "خُصم من الذمّة"),
       value: formatMinorShort(ret.credit_minor),
     });
   if (BigInt(ret.bank_minor ?? "0") > 0n)

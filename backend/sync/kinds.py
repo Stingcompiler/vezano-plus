@@ -715,8 +715,8 @@ def _validate_sale_return(p: Payload) -> None:
         raise KindError("refund parts must sum to total_minor")
     if p["destination"] != refund_destination(credit, bank, cash):
         raise KindError("destination does not match refund parts")
-    if credit > 0 and not p.get("party_id"):
-        raise KindError("credit refund requires party_id")
+    # جزء آجل بلا عميل جائز لتحويل «لم يصل» على فاتورة بلا عميل (يُخصم مما لم يُحصَّل — 0005 §٢٩٩)؛
+    # صحّته مقابل الفاتورة يفحصها المُطبِّق (`return_refund_mismatch`) لا الحمولة وحدها
 
 
 SALE_RETURN = EntitySpec(

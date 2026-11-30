@@ -367,6 +367,18 @@ def accepting_exceeding_return() -> Iterator[None]:
         _accepting_exceeding_return.reset(token)
 
 
+def bank_not_arrived_minor(sale: Any) -> int:
+    """مجموع تحويلات الفاتورة التي قرّر المالك أنها «لم تصل» (S-07؛ 0005 §٢٩٦)، بحدود تحويلها."""
+    from django.db.models import Sum
+
+    from sales.models import Payment
+
+    lost = Payment.unscoped.filter(
+        tenant_id=sale.tenant_id, sale=sale, method="bank", not_arrived_at__isnull=False
+    ).aggregate(c=Sum("amount_minor"))["c"]
+    return min(int(lost or 0), int(sale.bank_minor))
+
+
 def _return_parts_expected(sale: Any, total: int) -> tuple[int, int, int]:
     """(آجل، تحويل، نقد) كما يجب أن يُردّ المرتجع: من الدفع الأصلي ناقصاً ما رُدّ سابقاً من كل وجهة —
     الآجل أولاً ثم التحويل ثم النقد (0005 §٢٩٠؛ `core/refund.py`)."""
@@ -379,10 +391,13 @@ def _return_parts_expected(sale: Any, total: int) -> tuple[int, int, int]:
     prior = SaleReturn.unscoped.filter(tenant_id=sale.tenant_id, sale=sale).aggregate(
         credit=Sum("credit_minor"), bank=Sum("bank_minor"), cash=Sum("cash_minor")
     )
+    lost = bank_not_arrived_minor(sale)
     try:
         split = refund_split(
             total,
-            RefundChannels(sale.credit_minor, sale.bank_minor, sale.cash_minor),
+            # تحويل «لم يصل» ليس مالاً يُردّ: هو دين على عميل الفاتورة، أو غير محصَّل بلا عميل —
+            # فيُعامَل كالآجل (يُخصم أولاً) لا كالتحويل (0005 §٢٩٩)
+            RefundChannels(sale.credit_minor + lost, sale.bank_minor - lost, sale.cash_minor),
             RefundChannels(
                 int(prior["credit"] or 0), int(prior["bank"] or 0), int(prior["cash"] or 0)
             ),

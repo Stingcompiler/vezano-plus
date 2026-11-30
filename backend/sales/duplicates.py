@@ -127,6 +127,7 @@ def sale_row(
 
 def sale_detail(sale: Sale) -> dict[str, Any]:
     from core.models import Branch, Device
+    from sales.services import bank_not_arrived_minor
     from sales.transfers import payment_payload
 
     names = {d.id: d.name for d in Device.objects.filter(id=sale.device_id)}
@@ -144,6 +145,8 @@ def sale_detail(sale: Sale) -> dict[str, Any]:
     bank = next((p for p in payments if p.method == "bank"), None)
     row["bank_reference"] = bank.reference if bank else ""
     row["bank_state"] = payment_payload(bank)["bank_state"] if bank else ""
+    # ما لم يصل من التحويل يُردّ خصماً لا مالاً — الجهاز يحسب وجهة المرتجع منه كما الخادم (0005 §٢٩٩)
+    row["bank_not_arrived_minor"] = str(bank_not_arrived_minor(sale))
     rev = sale.reversals.first()
     row["reversal"] = reversal_payload(rev) if rev else None
     # المرتجعات على الفاتورة: لكل سطر ما رُدّ سابقاً (السقف التراكمي — ACC-11) والمستندات
