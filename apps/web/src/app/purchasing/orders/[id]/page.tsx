@@ -1,6 +1,7 @@
-import { OrdersClient } from "@/features/purchasing/orders-client";
+import { OrderDetailClient } from "@/features/purchasing/order-detail-client";
 
-/** PUR-01 — تفاصيل أمر: القائمة نفسها حتى مستند الشراء (PUR-03 — T2.14). */
-export default function PurchaseOrderPage() {
-  return <OrdersClient />;
+/** PUR-06 — تفاصيل أمر الشراء (I-16، 0005 §٣٠٢): الكميات لأمين المخزن، والإرسال والإلغاء لمن يلتزم. */
+export default async function PurchaseOrderPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return <OrderDetailClient orderId={id} />;
 }

@@ -24495,9 +24495,12 @@
               "lines"
             ],
             "type": "object"
+          },
+          "shop_name": {
+            "type": "string"
           }
         },
-        "required": ["order"],
+        "required": ["order", "shop_name"],
         "type": "object"
       },
       "GetInventoryPurchasingOrdersByOrderIdResponse": {
@@ -24580,8 +24583,6 @@
                     "factor_milli",
                     "qty_milli",
                     "base_qty_milli",
-                    "est_unit_price_minor",
-                    "est_total_minor",
                     "received_base_qty_milli",
                     "line_no"
                   ],
@@ -24646,9 +24647,18 @@
               "lines"
             ],
             "type": "object"
+          },
+          "can_manage": {
+            "type": "boolean"
+          },
+          "ask_name": {
+            "type": "string"
+          },
+          "shop_name": {
+            "type": "string"
           }
         },
-        "required": ["order"],
+        "required": ["ask_name", "can_manage", "order", "shop_name"],
         "type": "object"
       },
       "PostInventoryPurchasingOrdersByOrderIdByActionResponse": {

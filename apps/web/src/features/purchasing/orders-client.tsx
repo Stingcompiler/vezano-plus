@@ -49,7 +49,7 @@ interface Payload {
   as_of: string;
 }
 
-const STATUS_STATE: Record<
+export const STATUS_STATE: Record<
   string,
   "ready" | "pending_sync" | "partial" | "success" | "expired" | "server_error"
 > = {
@@ -343,13 +343,8 @@ export function OrdersClient() {
                 columns={columns}
                 rows={orders}
                 rowKey={(o) => o.id}
-                onOpenRow={(o) =>
-                  router.push(
-                    data.can_create && o.status !== "cancelled"
-                      ? `/purchasing/orders/${o.id}/document`
-                      : `/purchasing/orders/${o.id}`,
-                  )
-                }
+                // الصفّ يفتح تفاصيل الأمر (PUR-06) لا مستند شراء — المستند زرّ صريح هناك (I-01/I-16)
+                onOpenRow={(o) => router.push(`/purchasing/orders/${o.id}`)}
               />
             ) : null}
             {state === "ready" ? (

@@ -2,8 +2,8 @@
 مخزوناً ولا مالاً قبل مستند الشراء (PUR-03). يُكتب بوحدة الشراء ويُعرض معه المكافئ بوحدة البيع؛
 القيمة تقديرية من آخر سعر شراء معروف موسومةً في العنوان؛ صنف بلا وحدة شراء أو مورد لا يورّده يُسأل
 عنه قبل الحفظ لا بعده والسطر الخاطئ وحده يُعلَّم؛ الحفظ والإرسال فعلان منفصلان؛ الملغى يبقى بسببه.
-أمين المخزن يرى القائمة (يستلم بناءً عليها) بلا عمود القيمة ولا إنشاء؛ الإنشاء والإلغاء للمالك
-ومدير الفرع — التزام مالي."""
+أمين المخزن يرى القائمة وتفاصيل الأمر بكمياتها (يستلم بناءً عليها) بلا الأسعار ولا إنشاء؛ الإنشاء
+والإرسال والإلغاء للمالك ومدير الفرع — التزام مالي. «مُرسل» بعد الطباعة أو المشاركة وحدها (د-٦)."""
 
 from __future__ import annotations
 
@@ -59,6 +59,14 @@ def can_create(viewer: home.Viewer) -> bool:
 def owner_name() -> str:
     o = User.objects.filter(is_owner=True, is_active=True).first()
     return o.display_name if o else ""
+
+
+def shop_name() -> str:
+    """اسم المنشأة لرأس الأمر المطبوع والمُشارَك — المورد يعرف من يطلب."""
+    from core.models import Tenant
+
+    t = Tenant.objects.filter(id=require_tenant()).first()
+    return t.name if t is not None else ""
 
 
 def can_view(viewer: home.Viewer) -> bool:
@@ -428,11 +436,20 @@ def create(
     return o
 
 
-def send(*, actor: User, viewer: home.Viewer, order: PurchaseOrder) -> PurchaseOrder:
-    """الإرسال فعل منفصل عن الحفظ: لا قناة مورد بعد — يُعلَّم «مُرسل»، ولو فشل يبقى محفوظاً
-    ومُعلَّماً «لم يُرسل» مع إعادة."""
+#: قناتا الإرسال الفعلي (د-٦، 0005 §٣٠٢): المستخدم يطبع الأمر أو يشاركه عبر واتساب من جهازه.
+SEND_CHANNELS = {"print": "طباعة", "whatsapp": "واتساب"}
+
+
+def send(
+    *, actor: User, viewer: home.Viewer, order: PurchaseOrder, channel: str = ""
+) -> PurchaseOrder:
+    """«مُرسل» يُكتب بعد إرسالٍ فعلي لا قبله (د-٦): الجهاز يطبع الأمر أو يفتح مشاركته عبر واتساب ثم
+    يُعلم الخادم بالقناة. بلا قناة لا يتغيّر شيء (`channel_required`) — الحفظ وحده «محفوظ — لم يُرسل».
+    الأمر المُرسل يُعاد طبعه ومشاركته على الجهاز بلا نداء. لو فشل التعليم يبقى «لم يُرسل» مع إعادة."""
     if not can_create(viewer):
         raise OrderRejected("permission_denied")
+    if channel not in SEND_CHANNELS:
+        raise OrderRejected("channel_required", "channel")
     if order.status not in {PurchaseOrder.Status.OPEN, PurchaseOrder.Status.UNSENT}:
         raise OrderRejected("order_locked")
     if "po_send_fail" in faults.active():
@@ -448,6 +465,7 @@ def send(*, actor: User, viewer: home.Viewer, order: PurchaseOrder) -> PurchaseO
         kind="purchase_order.sent",
         title=f"إرسال أمر الشراء {order.number} إلى {order.supplier_name}",
         actor=actor,
+        detail=f"عبر {SEND_CHANNELS[channel]}",
         ref_entity="inventory.PurchaseOrder",
         ref_id=order.id,
     )

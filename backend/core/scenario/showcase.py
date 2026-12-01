@@ -1464,7 +1464,7 @@ def seed_purchasing(ctx: Ctx, start: date, today: date) -> None:
             when = _dt(today - timedelta(days=ago), 10)
             if action == "draft":
                 continue
-            po.send(actor=owner, viewer=v, order=o)
+            po.send(actor=owner, viewer=v, order=o, channel="print")
             PurchaseOrder.objects.filter(id=o.id).update(
                 created_at=when - timedelta(days=2), sent_at=when - timedelta(days=2)
             )
