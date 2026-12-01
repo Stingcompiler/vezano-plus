@@ -53,6 +53,8 @@ interface Payload {
     average_minor: string;
     reversed_minor?: string;
     reversed_count?: number;
+    /** منها في «آجل» تحويلات وُسمت «لم يصل» (0005 §٣٠٠) — غائب في ردٍّ محفوظ قبلها. */
+    not_arrived_minor?: string;
   };
   by_branch: {
     id: string;
@@ -638,6 +640,15 @@ export function SalesReportClient() {
                     فواتير ألغاها مستند عكسي بقيمة{" "}
                     <span className="sting-mono">
                       {formatMinor(p.totals.reversed_minor ?? "0")}
+                    </span>
+                    .
+                  </p>
+                ) : null}
+                {BigInt(p.totals.not_arrived_minor ?? "0") > 0n ? (
+                  <p className="acc-choice__note" data-testid="sales-not-arrived">
+                    يشمل «آجل» تحويلات لم تصل بقيمة{" "}
+                    <span className="sting-mono">
+                      {formatMinor(p.totals.not_arrived_minor ?? "0")}
                     </span>
                     .
                   </p>
