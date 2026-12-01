@@ -1295,6 +1295,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inventory/purchasing/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description «مستند شراء مباشر» (I-15، 0005 §٣٠٤): مسوّدة بمورد بلا أمر ولا استلام. */
+        post: operations["inventory_purchasing_documents_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inventory/purchasing/documents/{document_id}": {
         parameters: {
             query?: never;
@@ -1320,8 +1337,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description approve · receipts (ربط باستلام قائم — د-١) · refer · return */
-        post: operations["inventory_purchasing_documents_create"];
+        /** @description approve · receipts (ربط باستلام قائم — د-١) · refer · return · add_line/remove_line (I-15) */
+        post: operations["inventory_purchasing_documents_create_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8331,6 +8348,81 @@ export interface components {
             }[];
             state: string;
         };
+        PostInventoryPurchasingDocumentsResponse: {
+            document: {
+                approval: {
+                    can_approve: boolean;
+                    limit_minor: string;
+                    over_limit: boolean;
+                    viewer_name: string;
+                };
+                approved_at: string;
+                approved_by_name: string;
+                blockers: {
+                    code: string;
+                    item_name?: string;
+                    line_id?: string;
+                    ordered_qty_milli?: string;
+                    received_qty_milli?: string;
+                    title: string;
+                    receipt_id?: string;
+                    receipt_number?: string;
+                }[];
+                branch_id: string;
+                branch_name: string;
+                created_at: string;
+                created_by_name: string;
+                diff_count: number;
+                due_at: string;
+                due_days: number;
+                effects: Record<string, never>;
+                id: string;
+                lines: {
+                    base_qty_milli: string;
+                    diff: string;
+                    est_total_minor: string;
+                    est_unit_price_minor: string;
+                    excess_reason: string;
+                    factor_milli: string;
+                    id: string;
+                    is_gift: boolean;
+                    item_id: string;
+                    item_name: string;
+                    line_no: number;
+                    line_total_minor: string;
+                    ordered_qty_milli: string;
+                    received_qty_milli: string;
+                    returned_qty_milli: string;
+                    unit_code: string;
+                    unit_name: string;
+                    unit_price_minor: string;
+                    removable: boolean;
+                }[];
+                linked_receipts: {
+                    occurred_at: string;
+                    receipt_id: string;
+                    receipt_number: string;
+                    supplier_name: string;
+                    user_name: string;
+                }[];
+                note: string;
+                number: string;
+                order_estimated_minor: string;
+                order_id: string;
+                order_number: string;
+                receipt_candidates: unknown[];
+                receipt_number: string;
+                referred_at: string;
+                referred_to_name: string;
+                status: string;
+                status_label: string;
+                supplier_id: string;
+                supplier_invoice_number: string;
+                supplier_name: string;
+                total_minor: string;
+                can_edit_lines: boolean;
+            };
+        };
         GetInventoryPurchasingDocumentsByDocumentIdResponse: {
             ask_name: string;
             document: {
@@ -8351,17 +8443,17 @@ export interface components {
                 due_at: string;
                 due_days: number;
                 effects: {
-                    branch_name: string;
-                    cost: {
+                    branch_name?: string;
+                    cost?: {
                         after_minor: string;
                         before_minor: string;
                         item_name: string;
                         unit_name: string;
                     }[];
-                    due_at: string;
+                    due_at?: string;
                     linked_receipts?: unknown[];
-                    payable_minor: string;
-                    stock: {
+                    payable_minor?: string;
+                    stock?: {
                         item_name: string;
                         qty_milli: string;
                         unit_name: string;
@@ -8387,6 +8479,7 @@ export interface components {
                     unit_code: string;
                     unit_name: string;
                     unit_price_minor: string;
+                    removable: boolean;
                 }[];
                 linked_receipts: unknown[];
                 note: string;
@@ -8404,6 +8497,7 @@ export interface components {
                 supplier_invoice_number: string;
                 supplier_name: string;
                 total_minor: string;
+                can_edit_lines: boolean;
             };
             return_limits: {
                 [key: string]: number;
@@ -8463,6 +8557,8 @@ export interface components {
                     ordered_qty_milli?: string;
                     received_qty_milli?: string;
                     title: string;
+                    receipt_id?: string;
+                    receipt_number?: string;
                 }[];
                 branch_id: string;
                 branch_name: string;
@@ -8492,6 +8588,7 @@ export interface components {
                     unit_code: string;
                     unit_name: string;
                     unit_price_minor: string;
+                    removable: boolean;
                 }[];
                 linked_receipts: {
                     occurred_at: string;
@@ -8515,6 +8612,7 @@ export interface components {
                 supplier_invoice_number: string;
                 supplier_name: string;
                 total_minor: string;
+                can_edit_lines: boolean;
             };
         };
         PostInventoryPurchasingDocumentsByDocumentIdByActionResponse200: {
@@ -8534,6 +8632,8 @@ export interface components {
                     ordered_qty_milli?: string;
                     received_qty_milli?: string;
                     title: string;
+                    receipt_id?: string;
+                    receipt_number?: string;
                 }[];
                 branch_id: string;
                 branch_name: string;
@@ -8579,6 +8679,7 @@ export interface components {
                     unit_code: string;
                     unit_name: string;
                     unit_price_minor: string;
+                    removable: boolean;
                 }[];
                 linked_receipts: {
                     occurred_at: string;
@@ -8602,6 +8703,7 @@ export interface components {
                 supplier_invoice_number: string;
                 supplier_name: string;
                 total_minor: string;
+                can_edit_lines: boolean;
             };
         };
         PostInventoryPurchasingDocumentsByDocumentIdByActionResponse201: {
@@ -8829,6 +8931,8 @@ export interface components {
                     receipt_id?: string;
                     receipt_number?: string;
                     title: string;
+                    ordered_qty_milli?: string;
+                    received_qty_milli?: string;
                 }[];
                 branch_id: string;
                 branch_name: string;
@@ -8874,6 +8978,7 @@ export interface components {
                     unit_code: string;
                     unit_name: string;
                     unit_price_minor: string;
+                    removable: boolean;
                 }[];
                 linked_receipts: unknown[];
                 note: string;
@@ -8897,6 +9002,7 @@ export interface components {
                 supplier_invoice_number: string;
                 supplier_name: string;
                 total_minor: string;
+                can_edit_lines: boolean;
             };
         };
         PostInventoryPurchasingOrdersPreviewResponse: {
@@ -9091,6 +9197,10 @@ export interface components {
                     item_name?: string;
                     line_id?: string;
                     title: string;
+                    ordered_qty_milli?: string;
+                    received_qty_milli?: string;
+                    receipt_id?: string;
+                    receipt_number?: string;
                 }[];
                 branch_id: string;
                 branch_name: string;
@@ -9120,6 +9230,7 @@ export interface components {
                     unit_code: string;
                     unit_name: string;
                     unit_price_minor: string;
+                    removable: boolean;
                 }[];
                 linked_receipts: {
                     occurred_at: string;
@@ -9143,6 +9254,7 @@ export interface components {
                 supplier_invoice_number: string;
                 supplier_name: string;
                 total_minor: string;
+                can_edit_lines: boolean;
             };
         };
         GetInventoryTransfersResponse: {
@@ -22458,6 +22570,40 @@ export interface operations {
             };
         };
     };
+    inventory_purchasing_documents_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostInventoryPurchasingDocumentsResponse"];
+                };
+            };
+            /** @description No response body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No response body */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     inventory_purchasing_documents_retrieve: {
         parameters: {
             query?: never;
@@ -22537,7 +22683,7 @@ export interface operations {
             };
         };
     };
-    inventory_purchasing_documents_create: {
+    inventory_purchasing_documents_create_2: {
         parameters: {
             query?: never;
             header?: never;

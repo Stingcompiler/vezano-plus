@@ -1,6 +1,6 @@
 /* مولَّد آلياً من backend/core/api_contract.json (pnpm --filter @sting/app-core generate) — لا يُحرَّر يدوياً. */
 
-/** كل رموز `detail` التي رُصدت من الخادم (240 رمزاً). */
+/** كل رموز `detail` التي رُصدت من الخادم (248 رمزاً). */
 export const API_ERROR_CODES = [
   "account_exists",
   "ack_dropped",
@@ -70,6 +70,7 @@ export const API_ERROR_CODES = [
   "device_session_required",
   "device_wiped",
   "dispute_closed",
+  "document_linked",
   "document_locked",
   "duplicate",
   "duplicate_receipt",
@@ -110,7 +111,10 @@ export const API_ERROR_CODES = [
   "limit_required",
   "limits_exceeded",
   "limits_invalid",
+  "line_exists",
   "line_expired",
+  "line_invalid",
+  "line_not_removable",
   "lines_invalid",
   "link_exists",
   "link_icon_invalid",
@@ -175,6 +179,7 @@ export const API_ERROR_CODES = [
   "publish_permission_required",
   "publish_suspended",
   "qty_invalid",
+  "qty_required",
   "range_too_wide",
   "rate_limited",
   "reason_required",
@@ -212,6 +217,7 @@ export const API_ERROR_CODES = [
   "similar_party",
   "status_invalid",
   "storage_full",
+  "supplier_required",
   "tenant_account",
   "tenant_account_email",
   "tenant_not_found",
@@ -233,6 +239,8 @@ export const API_ERROR_CODES = [
   "unchanged",
   "undo_expired",
   "unit_not_found",
+  "unit_required",
+  "unit_unknown",
   "unknown_action",
   "user_inactive",
   "user_limit",
@@ -1100,6 +1108,16 @@ export const API_ERRORS_BY_OPERATION: Readonly<
       code: "permission_denied",
     },
   ],
+  "POST /api/inventory/purchasing/documents": [
+    {
+      status: 400,
+      code: "supplier_required",
+    },
+    {
+      status: 403,
+      code: "permission_denied",
+    },
+  ],
   "POST /api/inventory/purchasing/documents/{document_id}/{action}": [
     {
       status: 400,
@@ -1107,7 +1125,23 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     },
     {
       status: 400,
+      code: "document_linked",
+    },
+    {
+      status: 400,
       code: "document_locked",
+    },
+    {
+      status: 400,
+      code: "line_exists",
+    },
+    {
+      status: 400,
+      code: "line_invalid",
+    },
+    {
+      status: 400,
+      code: "line_not_removable",
     },
     {
       status: 400,
@@ -1115,7 +1149,19 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     },
     {
       status: 400,
+      code: "qty_required",
+    },
+    {
+      status: 400,
       code: "receipt_not_candidate",
+    },
+    {
+      status: 400,
+      code: "unit_required",
+    },
+    {
+      status: 400,
+      code: "unit_unknown",
     },
     {
       status: 403,
