@@ -97,7 +97,10 @@ class PurchaseOrdersView(APIView):
                 )
             except purchasing.OrderRejected as e:
                 return _reject(e)
-            return Response({"order": purchasing.order_payload(o)}, status=201)
+            return Response(
+                {"order": purchasing.order_payload(o), "shop_name": purchasing.shop_name()},
+                status=201,
+            )
 
 
 class PurchaseOrderPreviewView(APIView):
@@ -146,8 +149,15 @@ class PurchaseOrderDetailView(APIView):
             o = PurchaseOrder.objects.filter(id=order_id).first()
             if o is None:
                 return Response({"detail": "not_found"}, status=404)
+            # PUR-06 (I-16، 0005 §٣٠٢): أمين المخزن يفتح الأمر ليستلم بناءً عليه — الكميات بلا
+            # الأسعار؛ المال لمن يراه وحده (`can_see_finance`) والإرسال والإلغاء لمن يلتزم
             return Response(
-                {"order": purchasing.order_payload(o, show_value=purchasing.can_create(v))}
+                {
+                    "order": purchasing.order_payload(o, show_value=v.can_see_finance),
+                    "can_manage": purchasing.can_create(v),
+                    "ask_name": purchasing.owner_name(),
+                    "shop_name": purchasing.shop_name(),
+                }
             )
 
 
@@ -168,7 +178,9 @@ class PurchaseOrderActionView(APIView):
                 return Response({"detail": "not_found"}, status=404)
             try:
                 if action == "send":
-                    purchasing.send(actor=auth.user, viewer=v, order=o)
+                    purchasing.send(
+                        actor=auth.user, viewer=v, order=o, channel=str(body.get("channel", ""))
+                    )
                 elif action == "cancel":
                     purchasing.cancel(
                         actor=auth.user, viewer=v, order=o, reason=str(body.get("reason", ""))

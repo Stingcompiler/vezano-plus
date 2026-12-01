@@ -425,6 +425,8 @@
    "400:order_cancelled"
   ],
   "POST /api/inventory/purchasing/orders/{order_id}/{action}": [
+   "400:channel_required",
+   "400:order_locked",
    "400:reason_required",
    "400:send_failed"
   ],
@@ -5742,8 +5744,6 @@
           "factor_milli",
           "qty_milli",
           "base_qty_milli",
-          "est_unit_price_minor",
-          "est_total_minor",
           "received_base_qty_milli",
           "line_no"
          ],
@@ -5808,10 +5808,22 @@
        "lines"
       ],
       "type": "object"
+     },
+     "can_manage": {
+      "type": "boolean"
+     },
+     "ask_name": {
+      "type": "string"
+     },
+     "shop_name": {
+      "type": "string"
      }
     },
     "required": [
-     "order"
+     "ask_name",
+     "can_manage",
+     "order",
+     "shop_name"
     ],
     "type": "object"
    }
@@ -34776,10 +34788,14 @@
        "lines"
       ],
       "type": "object"
+     },
+     "shop_name": {
+      "type": "string"
      }
     },
     "required": [
-     "order"
+     "order",
+     "shop_name"
     ],
     "type": "object"
    }

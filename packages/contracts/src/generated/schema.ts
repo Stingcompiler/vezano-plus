@@ -8733,6 +8733,7 @@ export interface components {
                 supplier_name: string;
                 value_hidden: boolean;
             };
+            shop_name: string;
         };
         GetInventoryPurchasingOrdersByOrderIdResponse: {
             order: {
@@ -8746,8 +8747,8 @@ export interface components {
                 items_summary: string;
                 lines: {
                     base_qty_milli: string;
-                    est_total_minor: string;
-                    est_unit_price_minor: string;
+                    est_total_minor?: string;
+                    est_unit_price_minor?: string;
                     factor_milli: string;
                     id: string;
                     item_id: string;
@@ -8770,6 +8771,9 @@ export interface components {
                 supplier_name: string;
                 value_hidden: boolean;
             };
+            can_manage: boolean;
+            ask_name: string;
+            shop_name: string;
         };
         PostInventoryPurchasingOrdersByOrderIdByActionResponse: {
             order: {

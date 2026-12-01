@@ -149,12 +149,16 @@ def test_order_preview_create_send_cancel_and_roles(ctx: dict[str, Any]) -> None
         assert party_services.supplier_owed_minor(supplier) == 0
         assert catalog_services.branch_balances(ctx["branch"].id)[sugar] == "480000"
     # الإرسال فعل منفصل — فشله يبقي الأمر محفوظاً «لم يُرسل» مع إعادة
-    faults.set_fault("po_send_fail", True)
+    # «مُرسل» بعد الطباعة أو المشاركة وحدها (د-٦، 0005 §٣٠٢): بلا قناة لا يتغيّر شيء
+    assert o["status_label"] == "محفوظ — لم يُرسل"
     r = _post(c, h, f"/api/inventory/purchasing/orders/{o['id']}/send", {})
+    assert r.status_code == 400 and r.json()["detail"] == "channel_required"
+    faults.set_fault("po_send_fail", True)
+    r = _post(c, h, f"/api/inventory/purchasing/orders/{o['id']}/send", {"channel": "whatsapp"})
     assert r.status_code == 400 and r.json()["detail"] == "send_failed"
     assert r.json()["extra"]["order"]["status"] == "unsent"
     faults.set_fault("po_send_fail", False)
-    r = _post(c, h, f"/api/inventory/purchasing/orders/{o['id']}/send", {})
+    r = _post(c, h, f"/api/inventory/purchasing/orders/{o['id']}/send", {"channel": "whatsapp"})
     assert r.status_code == 200 and r.json()["order"]["status"] == "sent"
     # القائمة: مفتوحة واحدة؛ الإلغاء يحتاج سبباً ويبقى في السجل
     lst = c.get("/api/inventory/purchasing/orders?scope=open", **h).json()  # type: ignore[arg-type]
