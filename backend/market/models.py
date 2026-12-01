@@ -588,6 +588,10 @@ class MarketPayment(TenantScoped):
     reminded_at = models.DateTimeField(null=True, blank=True)
     uploaded_by_name = models.CharField(max_length=200, blank=True, default="")
     uploaded_at = models.DateTimeField(default=timezone.now)
+    #: M-06 (د-٢): سند الصرف في دفتر المشتري لهذا الإثبات — باختياره الصريح وحده؛ الرابط يمنع سنداً
+    #: ثانياً للدفعة نفسها. يخصّ المشتري: لا يُعرض للمورد.
+    ledger_receipt_id = models.UUIDField(null=True, blank=True)
+    ledger_receipt_number = models.CharField(max_length=40, blank=True, default="")
 
     class Meta:
         constraints = [

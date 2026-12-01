@@ -46,137 +46,139 @@ import * as P41 from "@/app/market/directory/page";
 import * as P42 from "@/app/market/following/page";
 import * as P43 from "@/app/market/i/[token]/page";
 import * as P44 from "@/app/market/link/documents/page";
-import * as P45 from "@/app/market/link/items/page";
-import * as P46 from "@/app/market/link/parties/page";
-import * as P47 from "@/app/market/link/receipts/page";
-import * as P48 from "@/app/market/link/returns/page";
-import * as P49 from "@/app/market/lists/[id]/page";
-import * as P50 from "@/app/market/lists/new/page";
-import * as P51 from "@/app/market/lists/page";
-import * as P52 from "@/app/market/offers/[id]/page";
-import * as P53 from "@/app/market/offers/new/page";
-import * as P54 from "@/app/market/offers/page";
-import * as P55 from "@/app/market/offers/public/[id]/page";
-import * as P56 from "@/app/market/orders/[id]/cancel-remaining/page";
-import * as P57 from "@/app/market/orders/[id]/compare/page";
-import * as P58 from "@/app/market/orders/[id]/disputes/page";
-import * as P59 from "@/app/market/orders/[id]/page";
-import * as P60 from "@/app/market/orders/[id]/payment/page";
-import * as P61 from "@/app/market/orders/[id]/quote/page";
-import * as P62 from "@/app/market/orders/[id]/receive/page";
-import * as P63 from "@/app/market/orders/[id]/restore/page";
-import * as P64 from "@/app/market/orders/[id]/return/page";
-import * as P65 from "@/app/market/orders/[id]/ship/page";
-import * as P66 from "@/app/market/orders/incoming/page";
-import * as P67 from "@/app/market/orders/page";
-import * as P68 from "@/app/market/orders/recover/page";
-import * as P69 from "@/app/market/page";
-import * as P70 from "@/app/market/profile/page";
-import * as P71 from "@/app/market/renewals/page";
-import * as P72 from "@/app/market/report/page";
-import * as P73 from "@/app/market/reports/[id]/page";
-import * as P74 from "@/app/market/reports/page";
-import * as P75 from "@/app/market/search/page";
-import * as P76 from "@/app/market/seller/page";
-import * as P77 from "@/app/market/share/page";
-import * as P78 from "@/app/market/suppliers/[id]/page";
-import * as P79 from "@/app/market/unavailable/page";
-import * as P80 from "@/app/notify/campaigns/[id]/approve/page";
-import * as P81 from "@/app/notify/campaigns/[id]/page";
-import * as P82 from "@/app/notify/campaigns/new/page";
-import * as P83 from "@/app/notify/campaigns/page";
-import * as P84 from "@/app/notify/inbox/[id]/page";
-import * as P85 from "@/app/notify/inbox/page";
-import * as P86 from "@/app/notify/page";
-import * as P87 from "@/app/notify/preferences/page";
-import * as P88 from "@/app/onboarding/page";
-import * as P89 from "@/app/org/apps/page";
-import * as P90 from "@/app/org/audit/page";
-import * as P91 from "@/app/org/branches/page";
-import * as P92 from "@/app/org/devices/page";
-import * as P93 from "@/app/org/flags/page";
-import * as P94 from "@/app/org/roles/page";
-import * as P95 from "@/app/org/settings/page";
-import * as P96 from "@/app/org/subscription/expiry/page";
-import * as P97 from "@/app/org/subscription/page";
-import * as P98 from "@/app/org/subscription/receipts/[id]/page";
-import * as P99 from "@/app/org/subscription/renew/page";
-import * as P100 from "@/app/org/users/[id]/revoke/page";
-import * as P101 from "@/app/org/users/page";
-import * as P102 from "@/app/page";
-import * as P103 from "@/app/parties/[id]/merge/page";
-import * as P104 from "@/app/parties/[id]/offset/page";
-import * as P105 from "@/app/parties/[id]/opening/page";
-import * as P106 from "@/app/parties/[id]/page";
-import * as P107 from "@/app/parties/[id]/pay/page";
-import * as P108 from "@/app/parties/[id]/payment/page";
-import * as P109 from "@/app/parties/[id]/statement/page";
-import * as P110 from "@/app/parties/[id]/statement/share/page";
-import * as P111 from "@/app/parties/[id]/supplier-statement/page";
-import * as P112 from "@/app/parties/new/page";
-import * as P113 from "@/app/parties/new-supplier/page";
-import * as P114 from "@/app/parties/page";
-import * as P115 from "@/app/parties/receipts/[receiptId]/correct/page";
-import * as P116 from "@/app/parties/receipts/matching/page";
-import * as P117 from "@/app/parties/suppliers/page";
-import * as P118 from "@/app/plans/page";
-import * as P119 from "@/app/portal/[slug]/inbox/page";
-import * as P120 from "@/app/portal/[slug]/page";
-import * as P121 from "@/app/portal/[slug]/status/page";
-import * as P122 from "@/app/portal/[slug]/subscribe/page";
-import * as P123 from "@/app/portal/prefs/page";
-import * as P124 from "@/app/pos/customer/page";
-import * as P125 from "@/app/pos/discount/page";
-import * as P126 from "@/app/pos/duplicates/page";
-import * as P127 from "@/app/pos/held/page";
-import * as P128 from "@/app/pos/invoices/[id]/page";
-import * as P129 from "@/app/pos/invoices/[id]/return/page";
-import * as P130 from "@/app/pos/invoices/page";
-import * as P131 from "@/app/pos/page";
-import * as P132 from "@/app/pos/pay/bank/page";
-import * as P133 from "@/app/pos/pay/credit/page";
-import * as P134 from "@/app/pos/pay/mixed/page";
-import * as P135 from "@/app/pos/pay/page";
-import * as P136 from "@/app/pos/receipt/[id]/page";
-import * as P137 from "@/app/pos/receipt/[id]/problem/page";
-import * as P138 from "@/app/print/page";
-import * as P139 from "@/app/purchasing/cost-margin/page";
-import * as P140 from "@/app/purchasing/documents/[id]/page";
-import * as P141 from "@/app/purchasing/documents/[id]/return/page";
-import * as P142 from "@/app/purchasing/orders/[id]/document/page";
-import * as P143 from "@/app/purchasing/orders/[id]/page";
-import * as P144 from "@/app/purchasing/orders/new/page";
-import * as P145 from "@/app/purchasing/orders/page";
-import * as P146 from "@/app/purchasing/returns/[id]/page";
-import * as P147 from "@/app/register/page";
-import * as P148 from "@/app/reports/cash/page";
-import * as P149 from "@/app/reports/export/page";
-import * as P150 from "@/app/reports/margin/page";
-import * as P151 from "@/app/reports/page";
-import * as P152 from "@/app/reports/receivables/page";
-import * as P153 from "@/app/reports/stock/page";
-import * as P154 from "@/app/search/page";
-import * as P155 from "@/app/select-org/page";
-import * as P156 from "@/app/session-expired/page";
-import * as P157 from "@/app/setup-device/page";
-import * as P158 from "@/app/shifts/close/page";
-import * as P159 from "@/app/shifts/current/page";
-import * as P160 from "@/app/shifts/movements/page";
-import * as P161 from "@/app/shifts/open/page";
-import * as P162 from "@/app/shifts/review/page";
-import * as P163 from "@/app/status/page";
-import * as P164 from "@/app/support/page";
-import * as P165 from "@/app/sync/backup/page";
-import * as P166 from "@/app/sync/epoch/page";
-import * as P167 from "@/app/sync/import/page";
-import * as P168 from "@/app/sync/operations/[id]/page";
-import * as P169 from "@/app/sync/page";
-import * as P170 from "@/app/sync/recovery/page";
-import * as P171 from "@/app/sync/restore/page";
-import * as P172 from "@/app/sync/review/page";
-import * as P173 from "@/app/sync/storage/page";
-import * as P174 from "@/app/sync/update/page";
-import * as P175 from "@/app/welcome/page";
+import * as P45 from "@/app/market/link/incoming/page";
+import * as P46 from "@/app/market/link/items/page";
+import * as P47 from "@/app/market/link/page";
+import * as P48 from "@/app/market/link/parties/page";
+import * as P49 from "@/app/market/link/receipts/page";
+import * as P50 from "@/app/market/link/returns/page";
+import * as P51 from "@/app/market/lists/[id]/page";
+import * as P52 from "@/app/market/lists/new/page";
+import * as P53 from "@/app/market/lists/page";
+import * as P54 from "@/app/market/offers/[id]/page";
+import * as P55 from "@/app/market/offers/new/page";
+import * as P56 from "@/app/market/offers/page";
+import * as P57 from "@/app/market/offers/public/[id]/page";
+import * as P58 from "@/app/market/orders/[id]/cancel-remaining/page";
+import * as P59 from "@/app/market/orders/[id]/compare/page";
+import * as P60 from "@/app/market/orders/[id]/disputes/page";
+import * as P61 from "@/app/market/orders/[id]/page";
+import * as P62 from "@/app/market/orders/[id]/payment/page";
+import * as P63 from "@/app/market/orders/[id]/quote/page";
+import * as P64 from "@/app/market/orders/[id]/receive/page";
+import * as P65 from "@/app/market/orders/[id]/restore/page";
+import * as P66 from "@/app/market/orders/[id]/return/page";
+import * as P67 from "@/app/market/orders/[id]/ship/page";
+import * as P68 from "@/app/market/orders/incoming/page";
+import * as P69 from "@/app/market/orders/page";
+import * as P70 from "@/app/market/orders/recover/page";
+import * as P71 from "@/app/market/page";
+import * as P72 from "@/app/market/profile/page";
+import * as P73 from "@/app/market/renewals/page";
+import * as P74 from "@/app/market/report/page";
+import * as P75 from "@/app/market/reports/[id]/page";
+import * as P76 from "@/app/market/reports/page";
+import * as P77 from "@/app/market/search/page";
+import * as P78 from "@/app/market/seller/page";
+import * as P79 from "@/app/market/share/page";
+import * as P80 from "@/app/market/suppliers/[id]/page";
+import * as P81 from "@/app/market/unavailable/page";
+import * as P82 from "@/app/notify/campaigns/[id]/approve/page";
+import * as P83 from "@/app/notify/campaigns/[id]/page";
+import * as P84 from "@/app/notify/campaigns/new/page";
+import * as P85 from "@/app/notify/campaigns/page";
+import * as P86 from "@/app/notify/inbox/[id]/page";
+import * as P87 from "@/app/notify/inbox/page";
+import * as P88 from "@/app/notify/page";
+import * as P89 from "@/app/notify/preferences/page";
+import * as P90 from "@/app/onboarding/page";
+import * as P91 from "@/app/org/apps/page";
+import * as P92 from "@/app/org/audit/page";
+import * as P93 from "@/app/org/branches/page";
+import * as P94 from "@/app/org/devices/page";
+import * as P95 from "@/app/org/flags/page";
+import * as P96 from "@/app/org/roles/page";
+import * as P97 from "@/app/org/settings/page";
+import * as P98 from "@/app/org/subscription/expiry/page";
+import * as P99 from "@/app/org/subscription/page";
+import * as P100 from "@/app/org/subscription/receipts/[id]/page";
+import * as P101 from "@/app/org/subscription/renew/page";
+import * as P102 from "@/app/org/users/[id]/revoke/page";
+import * as P103 from "@/app/org/users/page";
+import * as P104 from "@/app/page";
+import * as P105 from "@/app/parties/[id]/merge/page";
+import * as P106 from "@/app/parties/[id]/offset/page";
+import * as P107 from "@/app/parties/[id]/opening/page";
+import * as P108 from "@/app/parties/[id]/page";
+import * as P109 from "@/app/parties/[id]/pay/page";
+import * as P110 from "@/app/parties/[id]/payment/page";
+import * as P111 from "@/app/parties/[id]/statement/page";
+import * as P112 from "@/app/parties/[id]/statement/share/page";
+import * as P113 from "@/app/parties/[id]/supplier-statement/page";
+import * as P114 from "@/app/parties/new/page";
+import * as P115 from "@/app/parties/new-supplier/page";
+import * as P116 from "@/app/parties/page";
+import * as P117 from "@/app/parties/receipts/[receiptId]/correct/page";
+import * as P118 from "@/app/parties/receipts/matching/page";
+import * as P119 from "@/app/parties/suppliers/page";
+import * as P120 from "@/app/plans/page";
+import * as P121 from "@/app/portal/[slug]/inbox/page";
+import * as P122 from "@/app/portal/[slug]/page";
+import * as P123 from "@/app/portal/[slug]/status/page";
+import * as P124 from "@/app/portal/[slug]/subscribe/page";
+import * as P125 from "@/app/portal/prefs/page";
+import * as P126 from "@/app/pos/customer/page";
+import * as P127 from "@/app/pos/discount/page";
+import * as P128 from "@/app/pos/duplicates/page";
+import * as P129 from "@/app/pos/held/page";
+import * as P130 from "@/app/pos/invoices/[id]/page";
+import * as P131 from "@/app/pos/invoices/[id]/return/page";
+import * as P132 from "@/app/pos/invoices/page";
+import * as P133 from "@/app/pos/page";
+import * as P134 from "@/app/pos/pay/bank/page";
+import * as P135 from "@/app/pos/pay/credit/page";
+import * as P136 from "@/app/pos/pay/mixed/page";
+import * as P137 from "@/app/pos/pay/page";
+import * as P138 from "@/app/pos/receipt/[id]/page";
+import * as P139 from "@/app/pos/receipt/[id]/problem/page";
+import * as P140 from "@/app/print/page";
+import * as P141 from "@/app/purchasing/cost-margin/page";
+import * as P142 from "@/app/purchasing/documents/[id]/page";
+import * as P143 from "@/app/purchasing/documents/[id]/return/page";
+import * as P144 from "@/app/purchasing/orders/[id]/document/page";
+import * as P145 from "@/app/purchasing/orders/[id]/page";
+import * as P146 from "@/app/purchasing/orders/new/page";
+import * as P147 from "@/app/purchasing/orders/page";
+import * as P148 from "@/app/purchasing/returns/[id]/page";
+import * as P149 from "@/app/register/page";
+import * as P150 from "@/app/reports/cash/page";
+import * as P151 from "@/app/reports/export/page";
+import * as P152 from "@/app/reports/margin/page";
+import * as P153 from "@/app/reports/page";
+import * as P154 from "@/app/reports/receivables/page";
+import * as P155 from "@/app/reports/stock/page";
+import * as P156 from "@/app/search/page";
+import * as P157 from "@/app/select-org/page";
+import * as P158 from "@/app/session-expired/page";
+import * as P159 from "@/app/setup-device/page";
+import * as P160 from "@/app/shifts/close/page";
+import * as P161 from "@/app/shifts/current/page";
+import * as P162 from "@/app/shifts/movements/page";
+import * as P163 from "@/app/shifts/open/page";
+import * as P164 from "@/app/shifts/review/page";
+import * as P165 from "@/app/status/page";
+import * as P166 from "@/app/support/page";
+import * as P167 from "@/app/sync/backup/page";
+import * as P168 from "@/app/sync/epoch/page";
+import * as P169 from "@/app/sync/import/page";
+import * as P170 from "@/app/sync/operations/[id]/page";
+import * as P171 from "@/app/sync/page";
+import * as P172 from "@/app/sync/recovery/page";
+import * as P173 from "@/app/sync/restore/page";
+import * as P174 from "@/app/sync/review/page";
+import * as P175 from "@/app/sync/storage/page";
+import * as P176 from "@/app/sync/update/page";
+import * as P177 from "@/app/welcome/page";
 
 export interface DesktopRoute {
   readonly path: string;
@@ -229,135 +231,137 @@ export const ROUTES: readonly DesktopRoute[] = [
   { path: "/market/following", mod: P42 },
   { path: "/market/i/:token", mod: P43 },
   { path: "/market/link/documents", mod: P44 },
-  { path: "/market/link/items", mod: P45 },
-  { path: "/market/link/parties", mod: P46 },
-  { path: "/market/link/receipts", mod: P47 },
-  { path: "/market/link/returns", mod: P48 },
-  { path: "/market/lists/:id", mod: P49 },
-  { path: "/market/lists/new", mod: P50 },
-  { path: "/market/lists", mod: P51 },
-  { path: "/market/offers/:id", mod: P52 },
-  { path: "/market/offers/new", mod: P53 },
-  { path: "/market/offers", mod: P54 },
-  { path: "/market/offers/public/:id", mod: P55 },
-  { path: "/market/orders/:id/cancel-remaining", mod: P56 },
-  { path: "/market/orders/:id/compare", mod: P57 },
-  { path: "/market/orders/:id/disputes", mod: P58 },
-  { path: "/market/orders/:id", mod: P59 },
-  { path: "/market/orders/:id/payment", mod: P60 },
-  { path: "/market/orders/:id/quote", mod: P61 },
-  { path: "/market/orders/:id/receive", mod: P62 },
-  { path: "/market/orders/:id/restore", mod: P63 },
-  { path: "/market/orders/:id/return", mod: P64 },
-  { path: "/market/orders/:id/ship", mod: P65 },
-  { path: "/market/orders/incoming", mod: P66 },
-  { path: "/market/orders", mod: P67 },
-  { path: "/market/orders/recover", mod: P68 },
-  { path: "/market", mod: P69 },
-  { path: "/market/profile", mod: P70 },
-  { path: "/market/renewals", mod: P71 },
-  { path: "/market/report", mod: P72 },
-  { path: "/market/reports/:id", mod: P73 },
-  { path: "/market/reports", mod: P74 },
-  { path: "/market/search", mod: P75 },
-  { path: "/market/seller", mod: P76 },
-  { path: "/market/share", mod: P77 },
-  { path: "/market/suppliers/:id", mod: P78 },
-  { path: "/market/unavailable", mod: P79 },
-  { path: "/notify/campaigns/:id/approve", mod: P80 },
-  { path: "/notify/campaigns/:id", mod: P81 },
-  { path: "/notify/campaigns/new", mod: P82 },
-  { path: "/notify/campaigns", mod: P83 },
-  { path: "/notify/inbox/:id", mod: P84 },
-  { path: "/notify/inbox", mod: P85 },
-  { path: "/notify", mod: P86 },
-  { path: "/notify/preferences", mod: P87 },
-  { path: "/onboarding", mod: P88 },
-  { path: "/org/apps", mod: P89 },
-  { path: "/org/audit", mod: P90 },
-  { path: "/org/branches", mod: P91 },
-  { path: "/org/devices", mod: P92 },
-  { path: "/org/flags", mod: P93 },
-  { path: "/org/roles", mod: P94 },
-  { path: "/org/settings", mod: P95 },
-  { path: "/org/subscription/expiry", mod: P96 },
-  { path: "/org/subscription", mod: P97 },
-  { path: "/org/subscription/receipts/:id", mod: P98 },
-  { path: "/org/subscription/renew", mod: P99 },
-  { path: "/org/users/:id/revoke", mod: P100 },
-  { path: "/org/users", mod: P101 },
-  { path: "/", mod: P102 },
-  { path: "/parties/:id/merge", mod: P103 },
-  { path: "/parties/:id/offset", mod: P104 },
-  { path: "/parties/:id/opening", mod: P105 },
-  { path: "/parties/:id", mod: P106 },
-  { path: "/parties/:id/pay", mod: P107 },
-  { path: "/parties/:id/payment", mod: P108 },
-  { path: "/parties/:id/statement", mod: P109 },
-  { path: "/parties/:id/statement/share", mod: P110 },
-  { path: "/parties/:id/supplier-statement", mod: P111 },
-  { path: "/parties/new", mod: P112 },
-  { path: "/parties/new-supplier", mod: P113 },
-  { path: "/parties", mod: P114 },
-  { path: "/parties/receipts/:receiptId/correct", mod: P115 },
-  { path: "/parties/receipts/matching", mod: P116 },
-  { path: "/parties/suppliers", mod: P117 },
-  { path: "/plans", mod: P118 },
-  { path: "/portal/:slug/inbox", mod: P119 },
-  { path: "/portal/:slug", mod: P120 },
-  { path: "/portal/:slug/status", mod: P121 },
-  { path: "/portal/:slug/subscribe", mod: P122 },
-  { path: "/portal/prefs", mod: P123 },
-  { path: "/pos/customer", mod: P124 },
-  { path: "/pos/discount", mod: P125 },
-  { path: "/pos/duplicates", mod: P126 },
-  { path: "/pos/held", mod: P127 },
-  { path: "/pos/invoices/:id", mod: P128 },
-  { path: "/pos/invoices/:id/return", mod: P129 },
-  { path: "/pos/invoices", mod: P130 },
-  { path: "/pos", mod: P131 },
-  { path: "/pos/pay/bank", mod: P132 },
-  { path: "/pos/pay/credit", mod: P133 },
-  { path: "/pos/pay/mixed", mod: P134 },
-  { path: "/pos/pay", mod: P135 },
-  { path: "/pos/receipt/:id", mod: P136 },
-  { path: "/pos/receipt/:id/problem", mod: P137 },
-  { path: "/print", mod: P138 },
-  { path: "/purchasing/cost-margin", mod: P139 },
-  { path: "/purchasing/documents/:id", mod: P140 },
-  { path: "/purchasing/documents/:id/return", mod: P141 },
-  { path: "/purchasing/orders/:id/document", mod: P142 },
-  { path: "/purchasing/orders/:id", mod: P143 },
-  { path: "/purchasing/orders/new", mod: P144 },
-  { path: "/purchasing/orders", mod: P145 },
-  { path: "/purchasing/returns/:id", mod: P146 },
-  { path: "/register", mod: P147 },
-  { path: "/reports/cash", mod: P148 },
-  { path: "/reports/export", mod: P149 },
-  { path: "/reports/margin", mod: P150 },
-  { path: "/reports", mod: P151 },
-  { path: "/reports/receivables", mod: P152 },
-  { path: "/reports/stock", mod: P153 },
-  { path: "/search", mod: P154 },
-  { path: "/select-org", mod: P155 },
-  { path: "/session-expired", mod: P156 },
-  { path: "/setup-device", mod: P157 },
-  { path: "/shifts/close", mod: P158 },
-  { path: "/shifts/current", mod: P159 },
-  { path: "/shifts/movements", mod: P160 },
-  { path: "/shifts/open", mod: P161 },
-  { path: "/shifts/review", mod: P162 },
-  { path: "/status", mod: P163 },
-  { path: "/support", mod: P164 },
-  { path: "/sync/backup", mod: P165 },
-  { path: "/sync/epoch", mod: P166 },
-  { path: "/sync/import", mod: P167 },
-  { path: "/sync/operations/:id", mod: P168 },
-  { path: "/sync", mod: P169 },
-  { path: "/sync/recovery", mod: P170 },
-  { path: "/sync/restore", mod: P171 },
-  { path: "/sync/review", mod: P172 },
-  { path: "/sync/storage", mod: P173 },
-  { path: "/sync/update", mod: P174 },
-  { path: "/welcome", mod: P175 },
+  { path: "/market/link/incoming", mod: P45 },
+  { path: "/market/link/items", mod: P46 },
+  { path: "/market/link", mod: P47 },
+  { path: "/market/link/parties", mod: P48 },
+  { path: "/market/link/receipts", mod: P49 },
+  { path: "/market/link/returns", mod: P50 },
+  { path: "/market/lists/:id", mod: P51 },
+  { path: "/market/lists/new", mod: P52 },
+  { path: "/market/lists", mod: P53 },
+  { path: "/market/offers/:id", mod: P54 },
+  { path: "/market/offers/new", mod: P55 },
+  { path: "/market/offers", mod: P56 },
+  { path: "/market/offers/public/:id", mod: P57 },
+  { path: "/market/orders/:id/cancel-remaining", mod: P58 },
+  { path: "/market/orders/:id/compare", mod: P59 },
+  { path: "/market/orders/:id/disputes", mod: P60 },
+  { path: "/market/orders/:id", mod: P61 },
+  { path: "/market/orders/:id/payment", mod: P62 },
+  { path: "/market/orders/:id/quote", mod: P63 },
+  { path: "/market/orders/:id/receive", mod: P64 },
+  { path: "/market/orders/:id/restore", mod: P65 },
+  { path: "/market/orders/:id/return", mod: P66 },
+  { path: "/market/orders/:id/ship", mod: P67 },
+  { path: "/market/orders/incoming", mod: P68 },
+  { path: "/market/orders", mod: P69 },
+  { path: "/market/orders/recover", mod: P70 },
+  { path: "/market", mod: P71 },
+  { path: "/market/profile", mod: P72 },
+  { path: "/market/renewals", mod: P73 },
+  { path: "/market/report", mod: P74 },
+  { path: "/market/reports/:id", mod: P75 },
+  { path: "/market/reports", mod: P76 },
+  { path: "/market/search", mod: P77 },
+  { path: "/market/seller", mod: P78 },
+  { path: "/market/share", mod: P79 },
+  { path: "/market/suppliers/:id", mod: P80 },
+  { path: "/market/unavailable", mod: P81 },
+  { path: "/notify/campaigns/:id/approve", mod: P82 },
+  { path: "/notify/campaigns/:id", mod: P83 },
+  { path: "/notify/campaigns/new", mod: P84 },
+  { path: "/notify/campaigns", mod: P85 },
+  { path: "/notify/inbox/:id", mod: P86 },
+  { path: "/notify/inbox", mod: P87 },
+  { path: "/notify", mod: P88 },
+  { path: "/notify/preferences", mod: P89 },
+  { path: "/onboarding", mod: P90 },
+  { path: "/org/apps", mod: P91 },
+  { path: "/org/audit", mod: P92 },
+  { path: "/org/branches", mod: P93 },
+  { path: "/org/devices", mod: P94 },
+  { path: "/org/flags", mod: P95 },
+  { path: "/org/roles", mod: P96 },
+  { path: "/org/settings", mod: P97 },
+  { path: "/org/subscription/expiry", mod: P98 },
+  { path: "/org/subscription", mod: P99 },
+  { path: "/org/subscription/receipts/:id", mod: P100 },
+  { path: "/org/subscription/renew", mod: P101 },
+  { path: "/org/users/:id/revoke", mod: P102 },
+  { path: "/org/users", mod: P103 },
+  { path: "/", mod: P104 },
+  { path: "/parties/:id/merge", mod: P105 },
+  { path: "/parties/:id/offset", mod: P106 },
+  { path: "/parties/:id/opening", mod: P107 },
+  { path: "/parties/:id", mod: P108 },
+  { path: "/parties/:id/pay", mod: P109 },
+  { path: "/parties/:id/payment", mod: P110 },
+  { path: "/parties/:id/statement", mod: P111 },
+  { path: "/parties/:id/statement/share", mod: P112 },
+  { path: "/parties/:id/supplier-statement", mod: P113 },
+  { path: "/parties/new", mod: P114 },
+  { path: "/parties/new-supplier", mod: P115 },
+  { path: "/parties", mod: P116 },
+  { path: "/parties/receipts/:receiptId/correct", mod: P117 },
+  { path: "/parties/receipts/matching", mod: P118 },
+  { path: "/parties/suppliers", mod: P119 },
+  { path: "/plans", mod: P120 },
+  { path: "/portal/:slug/inbox", mod: P121 },
+  { path: "/portal/:slug", mod: P122 },
+  { path: "/portal/:slug/status", mod: P123 },
+  { path: "/portal/:slug/subscribe", mod: P124 },
+  { path: "/portal/prefs", mod: P125 },
+  { path: "/pos/customer", mod: P126 },
+  { path: "/pos/discount", mod: P127 },
+  { path: "/pos/duplicates", mod: P128 },
+  { path: "/pos/held", mod: P129 },
+  { path: "/pos/invoices/:id", mod: P130 },
+  { path: "/pos/invoices/:id/return", mod: P131 },
+  { path: "/pos/invoices", mod: P132 },
+  { path: "/pos", mod: P133 },
+  { path: "/pos/pay/bank", mod: P134 },
+  { path: "/pos/pay/credit", mod: P135 },
+  { path: "/pos/pay/mixed", mod: P136 },
+  { path: "/pos/pay", mod: P137 },
+  { path: "/pos/receipt/:id", mod: P138 },
+  { path: "/pos/receipt/:id/problem", mod: P139 },
+  { path: "/print", mod: P140 },
+  { path: "/purchasing/cost-margin", mod: P141 },
+  { path: "/purchasing/documents/:id", mod: P142 },
+  { path: "/purchasing/documents/:id/return", mod: P143 },
+  { path: "/purchasing/orders/:id/document", mod: P144 },
+  { path: "/purchasing/orders/:id", mod: P145 },
+  { path: "/purchasing/orders/new", mod: P146 },
+  { path: "/purchasing/orders", mod: P147 },
+  { path: "/purchasing/returns/:id", mod: P148 },
+  { path: "/register", mod: P149 },
+  { path: "/reports/cash", mod: P150 },
+  { path: "/reports/export", mod: P151 },
+  { path: "/reports/margin", mod: P152 },
+  { path: "/reports", mod: P153 },
+  { path: "/reports/receivables", mod: P154 },
+  { path: "/reports/stock", mod: P155 },
+  { path: "/search", mod: P156 },
+  { path: "/select-org", mod: P157 },
+  { path: "/session-expired", mod: P158 },
+  { path: "/setup-device", mod: P159 },
+  { path: "/shifts/close", mod: P160 },
+  { path: "/shifts/current", mod: P161 },
+  { path: "/shifts/movements", mod: P162 },
+  { path: "/shifts/open", mod: P163 },
+  { path: "/shifts/review", mod: P164 },
+  { path: "/status", mod: P165 },
+  { path: "/support", mod: P166 },
+  { path: "/sync/backup", mod: P167 },
+  { path: "/sync/epoch", mod: P168 },
+  { path: "/sync/import", mod: P169 },
+  { path: "/sync/operations/:id", mod: P170 },
+  { path: "/sync", mod: P171 },
+  { path: "/sync/recovery", mod: P172 },
+  { path: "/sync/restore", mod: P173 },
+  { path: "/sync/review", mod: P174 },
+  { path: "/sync/storage", mod: P175 },
+  { path: "/sync/update", mod: P176 },
+  { path: "/welcome", mod: P177 },
 ];

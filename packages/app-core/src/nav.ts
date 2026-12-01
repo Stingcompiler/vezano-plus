@@ -71,11 +71,20 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "market-orders", label: "طلباتي", href: "/market/orders", group: NAV_GROUPS.buy },
   { id: "market-following", label: "متابعاتي", href: "/market/following", group: NAV_GROUPS.buy },
   { id: "market-directory", label: "الدليل", href: "/market/directory", group: NAV_GROUPS.buy },
+  // 0005 §٣٠٣ (M-12): خطوات LINK-01…05 تحت بند واحد — ما يدخل دفترك من مشترياتك في السوق
+  { id: "market-link", label: "الربط بالدفتر", href: "/market/link", group: NAV_GROUPS.buy },
   // السوق بائعاً: من يطلب منك وما تعرضه
   {
     id: "market-incoming",
     label: "طلبات العملاء",
     href: "/market/orders/incoming",
+    group: NAV_GROUPS.sellMarket,
+  },
+  // 0005 §٣٠٣ (M-02): المحلات التي تطلب ربط دفترها بمنشأتك — القبول أو الرفض بسبب
+  {
+    id: "market-link-incoming",
+    label: "طلبات ربط من عملائك",
+    href: "/market/link/incoming",
     group: NAV_GROUPS.sellMarket,
   },
   { id: "market-offers", label: "عروضي", href: "/market/offers", group: NAV_GROUPS.sellMarket },

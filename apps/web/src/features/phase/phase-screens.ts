@@ -66,7 +66,7 @@ export const PHASE_SCREENS: PhaseScreen[] = [
         ],
       },
     ],
-    navId: "parties",
+    navId: "market-link",
   },
   {
     id: "LINK-02",
@@ -96,7 +96,7 @@ export const PHASE_SCREENS: PhaseScreen[] = [
         ],
       },
     ],
-    navId: "catalog",
+    navId: "market-link",
   },
   {
     id: "LINK-03",
@@ -128,7 +128,7 @@ export const PHASE_SCREENS: PhaseScreen[] = [
         ],
       },
     ],
-    navId: "market-orders",
+    navId: "market-link",
   },
   {
     id: "LINK-04",
@@ -157,7 +157,7 @@ export const PHASE_SCREENS: PhaseScreen[] = [
         ],
       },
     ],
-    navId: "market-orders",
+    navId: "market-link",
   },
   {
     id: "LINK-05",
@@ -187,7 +187,7 @@ export const PHASE_SCREENS: PhaseScreen[] = [
         ],
       },
     ],
-    navId: "market-orders",
+    navId: "market-link",
   },
   {
     id: "GROW-01",

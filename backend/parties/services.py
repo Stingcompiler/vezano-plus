@@ -1530,6 +1530,72 @@ def offset_balances(
     return receipt, payment
 
 
+def record_supplier_payment(
+    party: Party,
+    *,
+    amount_minor: int,
+    reference: str,
+    reason: str,
+    actor: User,
+    branch_id: uuid.UUID,
+    device_id: uuid.UUID,
+    entity_id: uuid.UUID,
+    receipt_number: str,
+) -> tuple[PaymentReceipt, bool]:
+    """سند صرف بتحويل بنكي ينشئه الخادم لمصدر خارجي (إثبات دفع السوق — M-06، د-٢): عبر الخدمة نفسها
+    التي يطبّق بها PUSH سند الصرف (`apply_payment_receipt`)، بمعرّف ثابت يشتقّه المصدر فلا يُنشأ
+    مرتين ولو أُعيد. أثره كسند PTY-06 البنكي: يخفّض «له علينا» فوراً (أرسلناه نحن — §٢٨٤) ولا درج.
+    مرجع التحويل لا يُستهلك مرتين (ACC-15): سند صرف قائم للطرف نفسه بالمرجع نفسه هو الدفع نفسه
+    فيُعاد هو (`False` = لم يُنشأ جديد)؛ ومرجع استُعمل في غيره يُرفض `reference_used`."""
+    if not party.is_supplier:
+        raise CardRejected("not_supplier", "party_id")
+    if amount_minor <= 0:
+        raise CardRejected("min", "amount_minor")
+    reference = reference.strip()
+    if not reference:
+        raise CardRejected("required", "reference")
+    found = PaymentReceipt.objects.filter(id=entity_id).first()
+    if found is not None:
+        return found, False
+    used = PaymentReceipt.objects.filter(method="bank", reference=reference).first()
+    if used is not None:
+        if used.kind == "payment" and used.party_id in set(identity_ids(party)):
+            return used, False
+        raise CardRejected("reference_used", "reference")
+    apply_payment_receipt(
+        require_tenant(),
+        device_id,
+        actor.id,
+        entity_id,
+        {
+            "party_id": str(party.id),
+            "user_id": str(actor.id),
+            "receipt_number": receipt_number,
+            "kind": "payment",
+            "method": "bank",
+            "amount_minor": amount_minor,
+            "reference": reference,
+            "reason": reason,
+            "branch_id": str(branch_id),
+            "business_date": timezone.localdate().isoformat(),
+            "occurred_at": timezone.now().isoformat(),
+        },
+    )
+    log_reference(require_tenant(), "parties.Party", party.id)
+    receipt = PaymentReceipt.objects.get(id=entity_id)
+    from core import audit
+
+    audit.record(
+        kind="party.supplier_payment",
+        title=f"سند صرف {receipt.receipt_number} إلى «{party.name}»",
+        actor=actor,
+        detail=f"{amount_minor} — {reason}",
+        ref_entity="parties.PaymentReceipt",
+        ref_id=receipt.id,
+    )
+    return receipt, True
+
+
 # ---------------------------------------------------------------- رؤية الذمم بالمصفوفة (0005 §٢٩٢)
 
 

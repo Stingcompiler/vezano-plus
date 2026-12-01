@@ -12,7 +12,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from catalog.models import Item, ItemUnit
-from core import audit, home
+from core import audit, home, notifications
 from core.models import Tenant, User
 from core.search_normalize import normalize_search
 from core.subscription import ensure_subscription
@@ -28,6 +28,8 @@ from market.services import MarketRejected, badge_of
 from parties.models import Party
 
 M3_FLAG = "market_m3"
+#: شاشة الموزّع «طلبات ربط من عملائك» (M-02)
+INCOMING_SCREEN = "LINK-06"
 
 
 def _iso(dt: Any) -> str:
@@ -155,10 +157,17 @@ def links_payload(viewer: home.Viewer) -> dict[str, Any]:
             status__in=[MarketPartyLink.Status.REJECTED, MarketPartyLink.Status.CANCELLED]
         )
     }
+    # آخر رفض لكل طرف بسببه (M-02): يراه المالك فلا يبقى الطلب «غير مربوط» بلا تفسير
+    rejected: dict[str, MarketPartyLink] = {}
+    for x in MarketPartyLink.objects.filter(status=MarketPartyLink.Status.REJECTED).order_by(
+        "decided_at"
+    ):
+        rejected[str(x.party_id)] = x
     rows = []
     for p in parties:
         link = links.get(str(p.id))
         stats = _party_stats(p)
+        last = rejected.get(str(p.id)) if link is None else None
         rows.append(
             {
                 "party_id": str(p.id),
@@ -167,6 +176,7 @@ def links_payload(viewer: home.Viewer) -> dict[str, Any]:
                 "documents": stats["documents"],
                 "balance_minor": stats["balance_minor"],
                 "link": link_payload(link) if link else None,
+                "rejected": link_payload(last) if last else None,
             }
         )
     return {
@@ -223,7 +233,48 @@ def request_link(
         ref_entity="market.MarketPartyLink",
         ref_id=link.id,
     )
+    _notify_counterparty(link)
     return link
+
+
+#: نوع إشعار طلب الربط عند المنشأة الأخرى (M-02؛ يجيب 0005 §٨٩: نعم، يُبلَّغ الطرف الآخر)
+LINK_NOTICE_KIND = "market_link_request"
+
+
+def _requester_name(tenant_id: Any) -> str:
+    with platform_context():
+        t = Tenant.unscoped.filter(id=tenant_id).first()
+    return t.name if t else ""
+
+
+def _notice_key(link: MarketPartyLink) -> str:
+    return f"{LINK_NOTICE_KIND}:{link.id}"
+
+
+def _notify_counterparty(link: MarketPartyLink) -> None:
+    """إشعار تشغيلي في وارد المنشأة الأخرى «طلب ربط من {المنشأة}» لقرار مالكها، بلا رقم مالي."""
+    name = _requester_name(link.tenant_id)
+    with tenant_context(link.counterparty_tenant_id):
+        notifications.emit(
+            kind=LINK_NOTICE_KIND,
+            category="operational",
+            title=f"طلب ربط من {name}",
+            href="/market/link/incoming",
+            screen=INCOMING_SCREEN,
+            needs_action=True,
+            owner_only=True,
+            dedupe_key=_notice_key(link),
+        )
+
+
+def _resolve_notice(link: MarketPartyLink) -> None:
+    """حُسم الطلب (قبول/رفض/إلغاء): إشعاره يُوسم «زال سببه» في وارد المنشأة الأخرى ولا يُمحى."""
+    from core.models import Notification
+
+    with tenant_context(link.counterparty_tenant_id):
+        Notification.objects.filter(dedupe_key=_notice_key(link), resolved_at__isnull=True).update(
+            resolved_at=timezone.now()
+        )
 
 
 def cancel_link(*, actor: User, viewer: home.Viewer, link: MarketPartyLink) -> MarketPartyLink:
@@ -235,6 +286,7 @@ def cancel_link(*, actor: User, viewer: home.Viewer, link: MarketPartyLink) -> M
     link.decided_at = timezone.now()
     link.decided_by_name = actor.display_name
     link.save(update_fields=["status", "decided_at", "decided_by_name"])
+    _resolve_notice(link)
     return link
 
 
@@ -247,13 +299,11 @@ def incoming_payload(viewer: home.Viewer) -> dict[str, Any]:
         )
     out = []
     for x in rows:
-        with platform_context():
-            t = Tenant.unscoped.filter(id=x.tenant_id).first()
         out.append(
             {
                 **link_payload(x),
                 "requester_tenant_id": str(x.tenant_id),
-                "requester_name": t.name if t else "",
+                "requester_name": _requester_name(x.tenant_id),
             }
         )
     return {
@@ -264,12 +314,38 @@ def incoming_payload(viewer: home.Viewer) -> dict[str, Any]:
     }
 
 
+def incoming_pending_count() -> int:
+    """طلبات الربط الواردة بانتظار قرار منشأتي (الرئيسية — M-02)."""
+    me = require_tenant()
+    with platform_context():
+        return MarketPartyLink.unscoped.filter(
+            counterparty_tenant_id=me, status=MarketPartyLink.Status.REQUESTED
+        ).count()
+
+
+def first_pending_requester() -> str:
+    me = require_tenant()
+    with platform_context():
+        x = (
+            MarketPartyLink.unscoped.filter(
+                counterparty_tenant_id=me, status=MarketPartyLink.Status.REQUESTED
+            )
+            .order_by("requested_at")
+            .first()
+        )
+    return _requester_name(x.tenant_id) if x else ""
+
+
 def decide_incoming(
-    *, actor: User, viewer: home.Viewer, link_id: uuid.UUID, accept: bool
+    *, actor: User, viewer: home.Viewer, link_id: uuid.UUID, accept: bool, reason: str = ""
 ) -> MarketPartyLink:
+    """قبول أو رفض بسبب مكتوب (M-02): السبب يراه طالب الربط في LINK-01 — لا رفض صامت."""
     require_m3()
     if not viewer.is_owner:
         raise MarketRejected("permission_denied")
+    reason = reason.strip()
+    if not accept and not reason:
+        raise MarketRejected("reason_required", "reason")
     me = require_tenant()
     with platform_context():
         link: MarketPartyLink | None = MarketPartyLink.unscoped.filter(
@@ -283,7 +359,21 @@ def decide_incoming(
         link.status = MarketPartyLink.Status.ACCEPTED if accept else MarketPartyLink.Status.REJECTED
         link.decided_at = timezone.now()
         link.decided_by_name = actor.display_name
-        link.save(update_fields=["status", "decided_at", "decided_by_name"])
+        link.note = "" if accept else reason[:300]
+        link.save(update_fields=["status", "decided_at", "decided_by_name", "note"])
+    _resolve_notice(link)
+    audit.record(
+        kind="market.link_accepted" if accept else "market.link_rejected",
+        title=(
+            f"قبول ربط من {_requester_name(link.tenant_id)}"
+            if accept
+            else f"رفض ربط من {_requester_name(link.tenant_id)}"
+        ),
+        actor=actor,
+        detail=link.note,
+        ref_entity="market.MarketPartyLink",
+        ref_id=link.id,
+    )
     return link
 
 

@@ -1,5 +1,5 @@
 import { dayMonth, formatMinor, hhmm, minorToInput, moneyInputToMinor } from "@sting/app-core";
-import { AppText, Button, GroupedList, StateView, TextField } from "@sting/ui-native";
+import { AppText, Button, Chip, GroupedList, StateView, TextField } from "@sting/ui-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 
@@ -43,6 +43,15 @@ interface Payment {
   reminded_at: string;
   hours_since_upload: number;
   stale: boolean;
+  /** M-06: سند الصرف في دفتري لهذا الإثبات (للمشتري وحده). */
+  ledger_receipt_number?: string | undefined;
+}
+
+/** M-06 (د-٢؛ كالويب): هل يُعرض خيار سند الصرف — والناقص إن لم يُعرض. */
+interface LedgerOption {
+  available: boolean;
+  missing: "" | "m3" | "link" | "permission";
+  party_name: string;
 }
 
 interface Payload {
@@ -53,6 +62,7 @@ interface Payload {
   paid_minor: string;
   open_orders: { id: string; number_label: string; due_minor: string }[];
   stale_hours: number;
+  ledger?: LedgerOption | null | undefined;
   created?: Payment;
   payment?: Payment;
 }
@@ -103,6 +113,8 @@ export default function PaymentPage() {
   const [err, setErr] = useState<{ code: string; extra: Record<string, string> } | null>(null);
   const [created, setCreated] = useState<Payment | null>(null);
   const [matched, setMatched] = useState<Payment | null>(null);
+  // M-06: اختيار صريح لا افتراض — لا سند صرف بلا ضغط
+  const [toLedger, setToLedger] = useState(false);
   const [calm, setCalm] = useState(false);
 
   useEffect(() => {
@@ -138,6 +150,7 @@ export default function PaymentPage() {
             transfer_ref: ref,
             transferred_on: on,
             allocations,
+            record_in_ledger: toLedger && Boolean(p?.ledger?.available),
           } as never,
         }),
       );
@@ -161,11 +174,11 @@ export default function PaymentPage() {
     }
   };
 
-  const act = async (pay: Payment, action: "match" | "reject" | "remind") => {
+  const act = async (pay: Payment, action: "match" | "reject" | "remind" | "ledger") => {
     if (busy) return;
     setBusy(`${action}:${pay.id}`);
     try {
-      const r = await safePost<Payload>(() =>
+      const r = await safePost<Payload & { detail?: string }>(() =>
         api.POST("/api/market/orders/{order_id}/payments/{payment_id}/{action}", {
           params: { path: { order_id: id, payment_id: pay.id, action } },
           body: {} as never,
@@ -174,7 +187,8 @@ export default function PaymentPage() {
       if (r.kind === "done" && r.ok && r.body) {
         doc.replace(r.body);
         if (action === "match" && r.body.payment) setMatched(r.body.payment);
-      }
+      } else if (r.kind === "done" && action === "ledger")
+        setErr({ code: r.body?.detail ?? "server_error", extra: {} });
     } finally {
       setBusy("");
     }
@@ -235,6 +249,10 @@ export default function PaymentPage() {
                 {t("الإيصال نفسه استُخدم في طلب سابق (")}
                 {err.extra.order_number_label ?? ""} · {err.extra.payment ?? ""})
               </>
+            ) : err.code === "ledger_reference_used" ? (
+              t("مرجع التحويل مستعمل في سند آخر في دفترك — لم يُسجَّل الإيصال ولا السند.")
+            ) : err.code === "permission_denied" ? (
+              t("الدفع للمورد للمدير والمالك")
             ) : err.code === "amount_mismatch" ? (
               <>
                 {t("المبلغ")} <M>{formatMinor(err.extra.amount_minor ?? "0")}</M>{" "}
@@ -399,6 +417,19 @@ export default function PaymentPage() {
                     />
                   }
                 >
+                  {p.side === "buyer" && pay.ledger_receipt_number ? (
+                    <Note>
+                      {t("سند صرف")} <M>{pay.ledger_receipt_number}</M>
+                    </Note>
+                  ) : p.side === "buyer" && p.ledger?.available && pay.status !== "rejected" ? (
+                    <Button
+                      label={t("سجّل الدفع في دفترك أيضاً (سند صرف)")}
+                      variant="secondary"
+                      loading={busy === `ledger:${pay.id}`}
+                      onPress={() => void act(pay, "ledger")}
+                      disabledReason={lock}
+                    />
+                  ) : null}
                   {p.side === "supplier" && pay.status === "recorded" ? (
                     <Stack>
                       <Button
@@ -476,6 +507,21 @@ export default function PaymentPage() {
                     {t("مجموع التوزيع")} <M>{formatMinor(allocTotal)}</M> {t("من")}{" "}
                     <M>{formatMinor(moneyInputToMinor(amount) || "0")}</M>
                   </Note>
+                </>
+              ) : null}
+              {p.ledger?.available ? (
+                <>
+                  <Chip
+                    label={t("سجّل الدفع في دفترك أيضاً (سند صرف)")}
+                    on={toLedger}
+                    onPress={() => setToLedger((v) => !v)}
+                  />
+                  <Note>
+                    {t("سند صرف إلى")} {p.ledger.party_name} {t("بالمبلغ والمرجع نفسيهما")}
+                  </Note>
+                  {toLedger ? (
+                    <Note>{t("التحويل الصادر يخفّض ما له علينا فوراً — أرسلته أنت.")}</Note>
+                  ) : null}
                 </>
               ) : null}
               <Button

@@ -465,7 +465,9 @@
    "403:permission_denied"
   ],
   "POST /api/market/link/incoming/{link_id}/{action}": [
-   "400:already_decided"
+   "400:already_decided",
+   "400:reason_required",
+   "404:not_found"
   ],
   "POST /api/market/link/items": [
    "400:factor_required",
@@ -528,7 +530,9 @@
   "POST /api/market/orders/{order_id}/payments": [
    "400:allocation_mismatch",
    "400:amount_mismatch",
-   "400:reference_used"
+   "400:ledger_reference_used",
+   "400:reference_used",
+   "403:permission_denied"
   ],
   "POST /api/market/orders/{order_id}/payments/{payment_id}/{action}": [
    "400:already_decided",
@@ -964,7 +968,10 @@
   ],
   "PUT /api/portal/{slug}/me": [
    "400:all_channels_off"
-  ]
+  ],
+  "GET /api/market/orders/{order_id}/payments": [],
+  "GET /api/market/link/parties": [],
+  "GET /api/market/link/incoming": []
  },
  "responses": {
   "DELETE /api/portal/{slug}/me": {
@@ -7441,6 +7448,69 @@
         },
         "party_name": {
          "type": "string"
+        },
+        "rejected": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "party_id": {
+             "type": "string"
+            },
+            "party_name": {
+             "type": "string"
+            },
+            "counterparty_tenant_id": {
+             "type": "string"
+            },
+            "counterparty_name": {
+             "type": "string"
+            },
+            "status": {
+             "type": "string"
+            },
+            "status_label": {
+             "type": "string"
+            },
+            "requested_by_name": {
+             "type": "string"
+            },
+            "requested_at": {
+             "type": "string"
+            },
+            "decided_at": {
+             "type": "string"
+            },
+            "decided_by_name": {
+             "type": "string"
+            },
+            "note": {
+             "type": "string"
+            }
+           },
+           "additionalProperties": false,
+           "required": [
+            "id",
+            "party_id",
+            "party_name",
+            "counterparty_tenant_id",
+            "counterparty_name",
+            "status",
+            "status_label",
+            "requested_by_name",
+            "requested_at",
+            "decided_at",
+            "decided_by_name",
+            "note"
+           ]
+          },
+          {
+           "type": "null"
+          }
+         ]
         }
        },
        "required": [
@@ -7449,7 +7519,8 @@
         "created_at",
         "documents",
         "balance_minor",
-        "link"
+        "link",
+        "rejected"
        ],
        "type": "object"
       },
@@ -11548,6 +11619,33 @@
      },
      "stale_hours": {
       "type": "integer"
+     },
+     "ledger": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "available": {
+          "type": "boolean"
+         },
+         "missing": {
+          "type": "string"
+         },
+         "party_name": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "available",
+         "missing",
+         "party_name"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -11557,7 +11655,8 @@
      "due_minor",
      "paid_minor",
      "open_orders",
-     "stale_hours"
+     "stale_hours",
+     "ledger"
     ],
     "type": "object"
    }
@@ -12248,13 +12347,114 @@
        "dispute_opened"
       ],
       "type": "object"
+     },
+     "ledger": {
+      "type": "object",
+      "properties": {
+       "m3": {
+        "type": "boolean"
+       },
+       "supplier_linked": {
+        "type": "boolean"
+       },
+       "can_convert": {
+        "type": "boolean"
+       },
+       "one_step": {
+        "type": "boolean"
+       },
+       "missing": {
+        "type": "string"
+       },
+       "party_name": {
+        "type": "string"
+       },
+       "branch_name": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "offer_id": {
+           "type": "string"
+          },
+          "offer_name": {
+           "type": "string"
+          },
+          "supplier_unit": {
+           "type": "string"
+          },
+          "item_name": {
+           "type": "string"
+          },
+          "unit_name": {
+           "type": "string"
+          },
+          "factor_milli": {
+           "type": "string"
+          },
+          "price_minor": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false,
+         "required": [
+          "offer_id",
+          "offer_name",
+          "supplier_unit",
+          "item_name",
+          "unit_name",
+          "factor_milli",
+          "price_minor"
+         ]
+        }
+       },
+       "unmapped": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "offer_id": {
+           "type": "string"
+          },
+          "name": {
+           "type": "string"
+          },
+          "unit_name": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false,
+         "required": [
+          "offer_id",
+          "name",
+          "unit_name"
+         ]
+        }
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "m3",
+       "supplier_linked",
+       "can_convert",
+       "one_step",
+       "missing",
+       "party_name",
+       "branch_name",
+       "lines",
+       "unmapped"
+      ]
      }
     },
     "required": [
      "order",
      "shipment",
      "pending_shipments",
-     "lines"
+     "lines",
+     "ledger"
     ],
     "type": "object"
    }
@@ -41468,6 +41668,9 @@
        },
        "uploaded_at": {
         "type": "string"
+       },
+       "ledger_receipt_number": {
+        "type": "string"
        }
       },
       "required": [
@@ -41489,7 +41692,8 @@
        "decision_note",
        "reminded_at",
        "hours_since_upload",
-       "stale"
+       "stale",
+       "ledger_receipt_number"
       ],
       "type": "object"
      },
@@ -41814,6 +42018,9 @@
         },
         "uploaded_at": {
          "type": "string"
+        },
+        "ledger_receipt_number": {
+         "type": "string"
         }
        },
        "required": [
@@ -41835,7 +42042,8 @@
         "decision_note",
         "reminded_at",
         "hours_since_upload",
-        "stale"
+        "stale",
+        "ledger_receipt_number"
        ],
        "type": "object"
       },
@@ -41846,6 +42054,26 @@
      },
      "stale_hours": {
       "type": "integer"
+     },
+     "ledger": {
+      "type": "object",
+      "properties": {
+       "available": {
+        "type": "boolean"
+       },
+       "missing": {
+        "type": "string"
+       },
+       "party_name": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "available",
+       "missing",
+       "party_name"
+      ]
      }
     },
     "required": [
@@ -41856,7 +42084,8 @@
      "paid_minor",
      "open_orders",
      "stale_hours",
-     "created"
+     "created",
+     "ledger"
     ],
     "type": "object"
    }
@@ -42166,6 +42395,9 @@
        },
        "uploaded_at": {
         "type": "string"
+       },
+       "ledger_receipt_number": {
+        "type": "string"
        }
       },
       "required": [
@@ -42187,7 +42419,8 @@
        "decision_note",
        "reminded_at",
        "hours_since_upload",
-       "stale"
+       "stale",
+       "ledger_receipt_number"
       ],
       "type": "object"
      },
@@ -42252,6 +42485,9 @@
         },
         "uploaded_at": {
          "type": "string"
+        },
+        "ledger_receipt_number": {
+         "type": "string"
         }
        },
        "required": [
@@ -42273,7 +42509,8 @@
         "decision_note",
         "reminded_at",
         "hours_since_upload",
-        "stale"
+        "stale",
+        "ledger_receipt_number"
        ],
        "type": "object"
       },
@@ -42284,6 +42521,33 @@
      },
      "stale_hours": {
       "type": "integer"
+     },
+     "ledger": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "available": {
+          "type": "boolean"
+         },
+         "missing": {
+          "type": "string"
+         },
+         "party_name": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "available",
+         "missing",
+         "party_name"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -42294,7 +42558,8 @@
      "paid_minor",
      "open_orders",
      "stale_hours",
-     "payment"
+     "payment",
+     "ledger"
     ],
     "type": "object"
    }
@@ -43189,6 +43454,33 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "posted": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "converted": {
+          "type": "boolean"
+         },
+         "code": {
+          "type": "string"
+         },
+         "local_number": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "converted",
+         "code",
+         "local_number"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -43209,7 +43501,8 @@
      "gap",
      "dispute_opened",
      "shipment_id",
-     "ledger"
+     "ledger",
+     "posted"
     ],
     "type": "object"
    }

@@ -1,6 +1,6 @@
 /* مولَّد آلياً من backend/core/api_contract.json (pnpm --filter @sting/app-core generate) — لا يُحرَّر يدوياً. */
 
-/** كل رموز `detail` التي رُصدت من الخادم (238 رمزاً). */
+/** كل رموز `detail` التي رُصدت من الخادم (239 رمزاً). */
 export const API_ERROR_CODES = [
   "account_exists",
   "ack_dropped",
@@ -106,6 +106,7 @@ export const API_ERROR_CODES = [
   "item_not_found",
   "kind_invalid",
   "kind_not_revertible",
+  "ledger_reference_used",
   "limit_required",
   "limits_exceeded",
   "limits_invalid",
@@ -1235,6 +1236,14 @@ export const API_ERRORS_BY_OPERATION: Readonly<
       status: 400,
       code: "already_decided",
     },
+    {
+      status: 400,
+      code: "reason_required",
+    },
+    {
+      status: 404,
+      code: "not_found",
+    },
   ],
   "POST /api/market/link/items": [
     {
@@ -1401,7 +1410,15 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     },
     {
       status: 400,
+      code: "ledger_reference_used",
+    },
+    {
+      status: 400,
       code: "reference_used",
+    },
+    {
+      status: 403,
+      code: "permission_denied",
     },
   ],
   "POST /api/market/orders/{order_id}/payments/{payment_id}/{action}": [

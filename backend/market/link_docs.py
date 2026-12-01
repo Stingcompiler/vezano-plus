@@ -432,6 +432,95 @@ def convert(
     return link
 
 
+# ------------------------------------------------------------------ M-01 الاستلام بفعل واحد (د-١)
+def receive_ledger(viewer: home.Viewer, sh: MarketShipment | None) -> dict[str, Any]:
+    """M-01 (د-١): هل يصير استلام هذه الشحنة فعلاً واحداً «سجّل الاستلام وأدخل المخزون»؟ — حين M3
+    مفعَّل، والمورد مربوط بقبول، وكل أصناف الشحنة مطابَقة، وللمستلم صلاحية التحويل. وإلا `missing`
+    يسمّي الخطوة الناقصة الأولى، والاستلام يُعلن أنه في السوق وحده. وسطور المعاينة كما LINK-03
+    (الصنف ووحدتي ومعامل المطابقة والسعر المتّفق) — الكميات يعدّها المستلم فتُحسب في الشاشة."""
+    empty: dict[str, Any] = {
+        "m3": False,
+        "supplier_linked": False,
+        "can_convert": False,
+        "one_step": False,
+        "missing": "m3",
+        "party_name": "",
+        "branch_name": "",
+        "lines": [],
+        "unmapped": [],
+    }
+    if sh is None:
+        return empty
+    if not m3_enabled():
+        return empty
+    o = sh.order
+    party_link = _link_for_supplier(o.supplier_tenant_id)
+    agreed = _agreed_lines(o)
+    lines: list[dict[str, Any]] = []
+    unmapped: list[dict[str, Any]] = []
+    for ln in sh.lines:
+        oid = str(ln.get("offer_id"))
+        base_line: dict[str, Any] = next((x for x in o.lines if str(x.get("offer_id")) == oid), {})
+        a = agreed.get(oid) or {}
+        name = str(base_line.get("public_name") or ln.get("public_name") or "")
+        supplier_unit = str(base_line.get("unit_name") or ln.get("unit_name") or "")
+        m = mapping_for(o.supplier_tenant_id, oid) if party_link else None
+        item = Item.objects.filter(id=m.item_id).select_related("base_unit").first() if m else None
+        if m is None or item is None:
+            unmapped.append({"offer_id": oid, "name": name, "unit_name": supplier_unit})
+            continue
+        lines.append(
+            {
+                "offer_id": oid,
+                "offer_name": name,
+                "supplier_unit": supplier_unit or m.offer_unit_name,
+                "item_name": item.name,
+                "unit_name": m.unit_name,
+                "factor_milli": str(m.factor_milli),
+                "price_minor": str(a.get("price_minor") or base_line.get("price_minor") or 0),
+            }
+        )
+    allowed = can_create(viewer)
+    missing = (
+        "link"
+        if party_link is None
+        else "mapping"
+        if unmapped
+        else "permission"
+        if not allowed
+        else ""
+    )
+    try:
+        branch_name = _default_branch(viewer).name
+    except MarketRejected:
+        branch_name = ""
+    return {
+        "m3": True,
+        "supplier_linked": party_link is not None,
+        "can_convert": allowed,
+        "one_step": missing == "",
+        "missing": missing,
+        "party_name": party_link.party_name if party_link else "",
+        "branch_name": branch_name,
+        "lines": lines,
+        "unmapped": unmapped,
+    }
+
+
+def post_after_receive(
+    *, actor: User, viewer: home.Viewer, shipment_id: uuid.UUID
+) -> dict[str, Any]:
+    """الشقّ الثاني من الفعل الواحد: التحويل نفسه (`convert` ← `purchase_docs.approve`) في نقطة حفظ.
+    إن رفضه شرط (مستند يدوي مطابق، صنف فقد مطابقته، لا صلاحية) يبقى الاستلام في السوق كما سُجّل ولا
+    يُكتب شيء في الدفتر — نصف أثر مستحيل: إمّا المستند كاملاً بمخزونه وذمّته، وإمّا لا شيء."""
+    try:
+        with transaction.atomic():
+            link = convert(actor=actor, viewer=viewer, shipment_id=shipment_id, body={})
+    except MarketRejected as e:
+        return {"converted": False, "code": e.code, "local_number": ""}
+    return {"converted": True, "code": "", "local_number": link.local_number}
+
+
 # ------------------------------------------------------------------ LINK-04 الروابط والفروق
 def _diff_row(link: MarketDocumentLink) -> dict[str, Any]:
     diff = link.their_value_minor - link.my_value_minor
@@ -463,8 +552,11 @@ def documents_payload(viewer: home.Viewer) -> dict[str, Any]:
     me = require_tenant()
     with platform_context():
         pending_payments = list(
+            # M-06: إثبات سُجّل سند صرف في دفتري له مقابل — لا يُعرض «بلا مقابل»
             MarketPayment.unscoped.filter(
-                tenant_id=me, status=MarketPayment.Status.RECORDED
+                tenant_id=me,
+                status=MarketPayment.Status.RECORDED,
+                ledger_receipt_id__isnull=True,
             ).select_related("order")
         )
     payments = [

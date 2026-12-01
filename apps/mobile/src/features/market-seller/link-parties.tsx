@@ -31,6 +31,8 @@ interface PartyRow {
   documents: number;
   balance_minor: string;
   link: Link | null;
+  /** آخر رفض بسببه حين لا ربط قائماً (M-02). */
+  rejected?: (Link & { note: string }) | null | undefined;
 }
 interface Candidate {
   tenant_id: string;
@@ -281,6 +283,9 @@ export default function LinkPartiesScreen() {
                   <>
                     {tx(T, "أنشأته")} <M>{dm(p.created_at)}</M> · <DocsWord n={p.documents} /> ·{" "}
                     {owes(p) ? tx(T, "ذمّة قائمة") : tx(T, "بلا ذمّة")}
+                    {!p.link && p.rejected
+                      ? `\n${tx(T, "رفضت")} ${p.rejected.counterparty_name} ${tx(T, "الطلب:")} ${p.rejected.note}`
+                      : ""}
                     {data.can_link ? "" : `\n${tx(T, "الربط للمالك")}`}
                   </>
                 }

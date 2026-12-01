@@ -46,7 +46,7 @@ def due_minor(o: MarketOrder) -> int:
 # ------------------------------------------------------------------ الدفع (ORD-13)
 
 
-def payment_payload(p: MarketPayment) -> dict[str, Any]:
+def payment_payload(p: MarketPayment, side: str = "buyer") -> dict[str, Any]:
     hours = int((timezone.now() - p.uploaded_at).total_seconds() // 3600)
     return {
         "id": str(p.id),
@@ -68,10 +68,14 @@ def payment_payload(p: MarketPayment) -> dict[str, Any]:
         "reminded_at": _iso(p.reminded_at),
         "hours_since_upload": hours,
         "stale": p.status == MarketPayment.Status.RECORDED and hours >= STALE_HOURS,
+        # M-06: سند الصرف في دفتر المشتري — رقم داخلي لا يُعرض للمورد
+        "ledger_receipt_number": p.ledger_receipt_number if side == "buyer" else "",
     }
 
 
-def payments_payload(o: MarketOrder, side: str) -> dict[str, Any]:
+def payments_payload(
+    o: MarketOrder, side: str, viewer: home.Viewer | None = None
+) -> dict[str, Any]:
     from market.orders import order_payload
 
     with platform_context():
@@ -86,12 +90,105 @@ def payments_payload(o: MarketOrder, side: str) -> dict[str, Any]:
     return {
         "order": order_payload(o),
         "side": side,
-        "payments": [payment_payload(p) for p in rows],
+        "payments": [payment_payload(p, side) for p in rows],
         "due_minor": str(due_minor(o)),
         "paid_minor": str(o.paid_minor or 0),
         "open_orders": others,
         "stale_hours": STALE_HOURS,
+        "ledger": ledger_option(viewer, o) if side == "buyer" and viewer is not None else None,
     }
+
+
+# ------------------------------------------------------------ سند الصرف من الإثبات (M-06، د-٢)
+
+
+def _supplier_link(o: MarketOrder) -> Any:
+    from market.models import MarketPartyLink
+
+    return MarketPartyLink.objects.filter(
+        counterparty_tenant_id=o.supplier_tenant_id, status=MarketPartyLink.Status.ACCEPTED
+    ).first()
+
+
+def _may_pay_supplier(viewer: home.Viewer, amount: int | None) -> bool:
+    """صلاحية سند الصرف البنكي من مصفوفة الصلاحيات نفسها التي تحكم PTY-06 المرفوع (0005 §٢٩٧):
+    `record_payment` بوسيلة التحويل، وإخراج المال يحتاج «نعم» لا حدّاً."""
+    from core.permissions import can
+
+    d = can(viewer, "record_payment", amount, method="bank")
+    return d.allowed and d.unrestricted
+
+
+def ledger_option(viewer: home.Viewer, o: MarketOrder) -> dict[str, Any]:
+    """هل يُعرض خيار «سجّل الدفع في دفترك أيضاً (سند صرف)»؟ — يحتاج M3 وموردًا مربوطاً بطرف في
+    دفتري وصلاحية سند الصرف. `missing` يسمّي الناقص؛ لا شيء يُنشأ هنا."""
+    from market.link import m3_enabled
+
+    if not m3_enabled():
+        return {"available": False, "missing": "m3", "party_name": ""}
+    link = _supplier_link(o)
+    if link is None:
+        return {"available": False, "missing": "link", "party_name": ""}
+    if not _may_pay_supplier(viewer, None):
+        return {"available": False, "missing": "permission", "party_name": link.party_name}
+    return {"available": True, "missing": "", "party_name": link.party_name}
+
+
+def record_in_ledger(
+    *, actor: User, viewer: home.Viewer, pay: MarketPayment, device_id: uuid.UUID
+) -> MarketPayment:
+    """سند صرف بالمبلغ والمرجع نفسيهما في دفتر المشتري عبر خدمة سندات الأطراف، باختياره وحده. الرابط
+    على الإثبات يمنع سنداً ثانياً (إعادة الطلب = السند نفسه)، ومعرّف السند مشتقّ من الإثبات فلا
+    يتكرّر ولو تسابق طلبان."""
+    from core.models import Branch
+    from market.link import require_m3
+    from parties import services as party_svc
+    from parties.models import Party
+
+    if pay.ledger_receipt_id is not None:
+        return pay
+    require_m3()
+    o = pay.order
+    link = _supplier_link(o)
+    if link is None:
+        raise MarketRejected("party_not_linked", "record_in_ledger")
+    if not _may_pay_supplier(viewer, int(pay.amount_minor)):
+        raise MarketRejected("permission_denied", "record_in_ledger")
+    party = Party.objects.filter(id=link.party_id).first()
+    if party is None:
+        raise MarketRejected("party_not_linked", "record_in_ledger")
+    branch = viewer.branch or Branch.objects.filter(is_active=True).order_by("created_at").first()
+    if branch is None:
+        raise MarketRejected("branch_required", "record_in_ledger")
+    try:
+        receipt, _created = party_svc.record_supplier_payment(
+            party,
+            amount_minor=int(pay.amount_minor),
+            reference=pay.transfer_ref,
+            reason=f"إثبات دفع السوق PAY-{pay.number} على PO-{o.number}",
+            actor=actor,
+            branch_id=branch.id,
+            device_id=device_id,
+            entity_id=uuid.uuid5(uuid.NAMESPACE_URL, f"vezano:market-payment:{pay.id}"),
+            receipt_number=f"MKT-PAY-{pay.number}",
+        )
+    except party_svc.CardRejected as e:
+        raise MarketRejected(f"ledger_{e.code}", "record_in_ledger") from e
+    other = MarketPayment.objects.filter(ledger_receipt_id=receipt.id).exclude(id=pay.id).first()
+    if other is not None:
+        # سند الصرف هذا مربوط بإثبات آخر — لا يُعدّ دفعاً واحداً مرتين
+        raise MarketRejected("ledger_reference_used", "record_in_ledger")
+    pay.ledger_receipt_id = receipt.id
+    pay.ledger_receipt_number = receipt.receipt_number
+    pay.save(update_fields=["ledger_receipt_id", "ledger_receipt_number"])
+    audit.record(
+        kind="market.payment_ledgered",
+        title=f"إيصال PAY-{pay.number} سُجّل في الدفتر سند صرف {receipt.receipt_number}",
+        actor=actor,
+        ref_entity="market.MarketPayment",
+        ref_id=pay.id,
+    )
+    return pay
 
 
 def record_payment(*, actor: User, order_id: uuid.UUID, body: dict[str, Any]) -> MarketPayment:

@@ -1781,7 +1781,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description LINK-01 (الطرف الآخر): طلبات الربط الواردة إلى منشأتي. */
+        /** @description LINK-06 «طلبات ربط من عملائك» (M-02): طلبات الربط الواردة إلى منشأتي. */
         get: operations["market_link_incoming_retrieve"];
         put?: never;
         post?: never;
@@ -1800,7 +1800,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description LINK-01 (الطرف الآخر): `accept` / `reject` — المالك وحده. */
+        /** @description LINK-06 (الطرف الآخر): `accept` / `reject {reason}` — المالك وحده؛ الرفض بسبب مكتوب. */
         post: operations["market_link_incoming_create"];
         delete?: never;
         options?: never;
@@ -9757,6 +9757,20 @@ export interface components {
                 } | null;
                 party_id: string;
                 party_name: string;
+                rejected: {
+                    id: string;
+                    party_id: string;
+                    party_name: string;
+                    counterparty_tenant_id: string;
+                    counterparty_name: string;
+                    status: string;
+                    status_label: string;
+                    requested_by_name: string;
+                    requested_at: string;
+                    decided_at: string;
+                    decided_by_name: string;
+                    note: string;
+                } | null;
             }[];
             state: string;
         };
@@ -11551,6 +11565,11 @@ export interface components {
             payments: unknown[];
             side: string;
             stale_hours: number;
+            ledger: {
+                available: boolean;
+                missing: string;
+                party_name: string;
+            } | null;
         };
         PostMarketOrdersByOrderIdPaymentsResponse: {
             created: {
@@ -11577,6 +11596,7 @@ export interface components {
                 transfer_ref: string;
                 transferred_on: string;
                 uploaded_at: string;
+                ledger_receipt_number: string;
             };
             due_minor: string;
             open_orders: unknown[];
@@ -11660,9 +11680,15 @@ export interface components {
                 transfer_ref: string;
                 transferred_on: string;
                 uploaded_at: string;
+                ledger_receipt_number: string;
             }[];
             side: string;
             stale_hours: number;
+            ledger: {
+                available: boolean;
+                missing: string;
+                party_name: string;
+            };
         };
         PostMarketOrdersByOrderIdPaymentsByPaymentIdByActionResponse: {
             due_minor: string;
@@ -11743,6 +11769,7 @@ export interface components {
                 transfer_ref: string;
                 transferred_on: string;
                 uploaded_at: string;
+                ledger_receipt_number: string;
             };
             payments: {
                 allocations: unknown[];
@@ -11764,9 +11791,15 @@ export interface components {
                 transfer_ref: string;
                 transferred_on: string;
                 uploaded_at: string;
+                ledger_receipt_number: string;
             }[];
             side: string;
             stale_hours: number;
+            ledger: {
+                available: boolean;
+                missing: string;
+                party_name: string;
+            } | null;
         };
         GetMarketOrdersByOrderIdQuoteResponse: {
             can_quote: boolean;
@@ -12012,6 +12045,29 @@ export interface components {
                 ref_label: string;
                 shipped_at: string;
             };
+            ledger: {
+                m3: boolean;
+                supplier_linked: boolean;
+                can_convert: boolean;
+                one_step: boolean;
+                missing: string;
+                party_name: string;
+                branch_name: string;
+                lines: {
+                    offer_id: string;
+                    offer_name: string;
+                    supplier_unit: string;
+                    item_name: string;
+                    unit_name: string;
+                    factor_milli: string;
+                    price_minor: string;
+                }[];
+                unmapped: {
+                    offer_id: string;
+                    name: string;
+                    unit_name: string;
+                }[];
+            };
         };
         PostMarketOrdersByOrderIdReceiveResponse: {
             agreed_version: number;
@@ -12141,6 +12197,11 @@ export interface components {
                 summary: string;
                 valid_until: string;
             }[];
+            posted: {
+                converted: boolean;
+                code: string;
+                local_number: string;
+            } | null;
         };
         PostMarketOrdersByOrderIdRejectResponse: {
             agreed_version: null;

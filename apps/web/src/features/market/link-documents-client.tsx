@@ -188,7 +188,7 @@ export function LinkDocumentsClient() {
   ];
 
   return (
-    <Frame title="الربط" nav={<AppNav currentId="parties" />} footer={null}>
+    <Frame title="الربط" nav={<AppNav currentId="market-link" />} footer={null}>
       <div className="sys mp cus" data-screen="LINK-04" data-state={state}>
         <div className="cat-table pos-card">
           <div className="cat-head">
