@@ -10,13 +10,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from django.db.models import Count, QuerySet, Sum
+from django.db.models import Count, F, OuterRef, QuerySet, Subquery, Sum, Value
+from django.db.models.functions import Coalesce, Least
 from django.utils import timezone
 
 from core import home
 from core.models import Branch, UserBranchAccess
 from core.org_branches import _device_rows
-from sales.models import Sale, SaleReturn
+from sales.models import Payment, Sale, SaleReturn
 
 #: بعد ساعة بلا ظهور يُعدّ الجهاز «لم يُزامن» في سطر الاكتمال (0005 §٣٧: مطابقة متقادمة بعد ساعة)
 NOT_SYNCED_AFTER = timedelta(hours=1)
@@ -177,8 +178,36 @@ def _method(method: str) -> str:
 
 
 def _amount_field(method: str) -> str:
-    """المبلغ الذي يُجمع: قيمة الفاتورة كلها، أو جزؤها بالوسيلة المرشَّحة (R-07؛ د-٤ — 0005 §٢٩٨)."""
+    """مبلغ المرتجع الذي يُجمع: قيمته كلها، أو جزؤه بالوسيلة المرشَّحة (R-07؛ د-٤ — 0005 §٢٩٨)."""
     return "total_minor" if method == "all" else f"{method}_minor"
+
+
+#: جزء الفاتورة بكل وسيلة كما هو الآن: التحويل الذي قرّر المالك أنه «لم يصل» (0005 §٢٩٦) يُعدّ
+#: «آجلاً» لا «تحويلاً» — صار ديناً على العميل أو غير محصَّل، ولم يدخل حساب البنك (0005 §٣٠٠)
+SALE_FIELDS = {"cash": "cash_minor", "bank": "bank_now_minor", "credit": "credit_now_minor"}
+
+
+def _sale_field(method: str) -> str:
+    """مبلغ الفاتورة الذي يُجمع: قيمتها كلها، أو جزؤها بالوسيلة المرشَّحة بعد «لم يصل»."""
+    return "total_minor" if method == "all" else SALE_FIELDS[method]
+
+
+def with_not_arrived(sales: QuerySet[Sale, Any]) -> QuerySet[Sale, Any]:
+    """يضيف لكل فاتورة ما لم يصل من تحويلها (بحدود تحويلها — كما `bank_not_arrived_minor`)،
+    و«تحويلها» و«آجلها» بعده. القرار يُقرأ يوم التقرير لا يوم البيع: تحويل أمس الذي وُسم اليوم
+    يُنقل من عمود أمس."""
+    lost = (
+        Payment.objects.filter(sale=OuterRef("pk"), method="bank", not_arrived_at__isnull=False)
+        .values("sale")
+        .annotate(s=Sum("amount_minor"))
+        .values("s")
+    )
+    return sales.annotate(
+        not_arrived_minor=Least(Coalesce(Subquery(lost), Value(0)), F("bank_minor"))
+    ).annotate(
+        bank_now_minor=F("bank_minor") - F("not_arrived_minor"),
+        credit_now_minor=F("credit_minor") + F("not_arrived_minor"),
+    )
 
 
 def scoped_sales(
@@ -191,13 +220,15 @@ def scoped_sales(
     النقد."""
     branch_ids, scope = scope_branch_ids(viewer, branch_id)
     m = _method(method)
-    sales = Sale.objects.filter(business_date__gte=rng.start, business_date__lte=rng.end)
+    sales = with_not_arrived(
+        Sale.objects.filter(business_date__gte=rng.start, business_date__lte=rng.end)
+    )
     returns = SaleReturn.objects.filter(business_date__gte=rng.start, business_date__lte=rng.end)
     if branch_ids is not None:
         sales = sales.filter(branch_id__in=branch_ids)
         returns = returns.filter(branch_id__in=branch_ids)
     if m != "all":
-        sales = sales.filter(**{f"{m}_minor__gt": 0})
+        sales = sales.filter(**{f"{_sale_field(m)}__gt": 0})
         returns = returns.filter(**{f"{m}_minor__gt": 0})
     # المستند العكسي لتكرار (POS-12) يُسقط الفاتورة من الإيراد
     return Scoped(
@@ -211,13 +242,15 @@ def scoped_sales(
 
 
 def _sale_exprs(m: str) -> dict[str, Any]:
-    ex: dict[str, Any] = {"revenue": Sum(_amount_field(m)), "n": Count("id")}
+    ex: dict[str, Any] = {"revenue": Sum(_sale_field(m)), "n": Count("id")}
     if m == "all":
         ex["gross"] = Sum("subtotal_minor")
         ex["discount"] = Sum("discount_minor")
     for mm in METHODS:
         if m in ("all", mm):
-            ex[mm] = Sum(f"{mm}_minor")
+            ex[mm] = Sum(SALE_FIELDS[mm])
+    if m in ("all", "credit"):
+        ex["not_arrived"] = Sum("not_arrived_minor")
     return ex
 
 
@@ -230,6 +263,7 @@ def _sale_row(row: dict[str, Any], m: str) -> dict[str, int]:
         "gross": int(row.get("gross") or 0) if m == "all" else revenue,
         "discount": int(row.get("discount") or 0) if m == "all" else 0,
         **{mm: int(row.get(mm) or 0) for mm in METHODS},
+        "not_arrived": int(row.get("not_arrived") or 0),
         "n": int(row.get("n") or 0),
     }
 
@@ -245,7 +279,7 @@ def sales_totals(s: Scoped) -> dict[str, Any]:
     الإيراد."""
     t = _sale_row(s.sales.aggregate(**_sale_exprs(s.method)), s.method)
     ragg = s.returns.aggregate(**_return_exprs(s.method))
-    rev = s.reversed_sales.aggregate(v=Sum(_amount_field(s.method)), n=Count("id"))
+    rev = s.reversed_sales.aggregate(v=Sum(_sale_field(s.method)), n=Count("id"))
     revenue, n = t["revenue"], t["n"]
     ret = int(ragg["total"] or 0)
     return {
@@ -259,6 +293,8 @@ def sales_totals(s: Scoped) -> dict[str, Any]:
         "cash_minor": str(t["cash"]),
         "credit_minor": str(t["credit"]),
         "bank_minor": str(t["bank"]),
+        # منها في «آجل» تحويلات وُسمت «لم يصل» (0005 §٣٠٠) — صفر تحت «نقد» و«تحويل»
+        "not_arrived_minor": str(t["not_arrived"]),
         # متوسط الفاتورة: أقرب هللة (نصف لأعلى) — عرض لا قيد
         "average_minor": str((revenue * 2 + n) // (2 * n)) if n else "0",
         "reversed_minor": str(int(rev["v"] or 0)),
@@ -319,7 +355,6 @@ def sales_report(
     sc = scoped_sales(viewer=viewer, rng=rng, branch_id=branch_id, method=method)
     branch_ids, scope, sales, returns = sc.branch_ids, sc.scope, sc.sales, sc.returns
     totals = sales_totals(sc)
-    amount = _amount_field(sc.method)
 
     branches = {
         str(b.id): b
@@ -330,11 +365,11 @@ def sales_report(
     by_branch: dict[str, dict[str, Any]] = {
         bid: _empty_branch(bid, b.name) for bid, b in branches.items()
     }
-    for row in sales.values("branch_id").annotate(r=Sum(amount), n=Count("id")):
+    for row in sales.values("branch_id").annotate(r=Sum(_sale_field(sc.method)), n=Count("id")):
         b = by_branch.setdefault(str(row["branch_id"]), _empty_branch(str(row["branch_id"]), ""))
         b["revenue_minor"] = int(row["r"] or 0)
         b["invoices"] = int(row["n"] or 0)
-    for rrow in returns.values("branch_id").annotate(r=Sum(amount)):
+    for rrow in returns.values("branch_id").annotate(r=Sum(_amount_field(sc.method))):
         b = by_branch.setdefault(str(rrow["branch_id"]), _empty_branch(str(rrow["branch_id"]), ""))
         b["returns_minor"] = int(rrow["r"] or 0)
 

@@ -49,6 +49,8 @@ interface Detail {
   readonly discount_reason?: string | undefined;
   readonly bank_reference?: string | undefined;
   readonly bank_state?: BankState | undefined;
+  /** فاتورة بلا عميل: تحويلها الذي «لم يصل» ناقص ما خُصم منه بالمرتجعات (0005 §٣٠٠) — من الخادم. */
+  readonly uncollected_minor?: string | undefined;
   readonly business_date: string;
   readonly occurred_at: string;
   readonly received_at: string;
@@ -73,6 +75,7 @@ interface ServerBank {
   readonly bank_state?: BankState;
   readonly bank_reference?: string;
   readonly discount_reason?: string;
+  readonly uncollected_minor?: string;
   readonly payments?: readonly { readonly method: string; readonly not_arrived_reason?: string }[];
 }
 
@@ -164,6 +167,7 @@ export function InvoiceDetailClient({ saleId }: { saleId: string }) {
             bank_state: body.bank_state ?? "",
             bank_reference: body.bank_reference || mine.bank_reference,
             discount_reason: body.discount_reason ?? "",
+            uncollected_minor: body.uncollected_minor ?? "0",
             ...(body.sync_state === "reversed"
               ? { sync: "reversed" as const, reversal: body.reversal ?? null }
               : {}),
@@ -358,6 +362,14 @@ export function InvoiceDetailClient({ saleId }: { saleId: string }) {
                         {detail.bank_state === "not_arrived" && lostReason ? (
                           <> · {lostReason}</>
                         ) : null}
+                      </span>
+                    </div>
+                  ) : null}
+                  {BigInt(detail.uncollected_minor || "0") > 0n ? (
+                    <div data-testid="invoice-uncollected">
+                      <span className="shift-facts__k">غير محصَّل</span>
+                      <span className="shift-facts__v sting-mono">
+                        {formatMinor(detail.uncollected_minor ?? "0")}
                       </span>
                     </div>
                   ) : null}
