@@ -233,6 +233,50 @@ def test_method_filter_is_by_amount(shop: dict[str, Any]) -> None:
     assert _report(c1, owner, "today", method="gold")["method"] == "all"
 
 
+def test_not_arrived_transfer_counts_as_credit_and_its_return_too(shop: dict[str, Any]) -> None:
+    """تحويل بحري 250 قرّر المالك أنه «لم يصل» (0005 §٢٩٦) يُنقل من «تحويل» إلى «آجل» (0005 §٣٠٠):
+    الإيراد كما هو، والتقرير يقول كم في «آجل» منه. ومرتجعه 50 خُصم مما لم يُحصَّل (0005 §٢٩٩) فيُطرح
+    من «آجل» — عمودا الوسيلتين تحت المرشّح يتطابقان مع «كل الوسائل»."""
+    c1, c2, owner, today = shop["c1"], shop["c2"], shop["owner"], shop["today"]
+    with tenant_context(c2["tenant"].id):
+        sale = Sale.objects.get(invoice_number="INV-BHR-1")
+        Payment.objects.filter(sale=sale, method="bank").update(
+            not_arrived_at=timezone.now(), not_arrived_reason="لم يصل"
+        )
+        SaleReturn.objects.create(
+            tenant_id=c2["tenant"].id,
+            sale=sale,
+            return_number="RET-BHR-1",
+            branch_id=sale.branch_id,
+            device_id=sale.device_id,
+            user_id=c2["owner"].id,
+            condition="good",
+            destination="cash",
+            total_minor=5000,
+            credit_minor=5000,
+            business_date=today,
+        )
+    whole = _report(c1, owner, "today")
+    t = whole["totals"]
+    _assert_reconciles(whole)
+    assert t["revenue_minor"] == "68000" and t["returns_minor"] == "8000"
+    assert (t["cash_minor"], t["bank_minor"], t["credit_minor"]) == ("18000", "10000", "40000")
+    assert t["not_arrived_minor"] == "25000"
+    credit = _report(c1, owner, "today", method="credit")
+    _assert_reconciles(credit)
+    ct = credit["totals"]
+    assert ct["revenue_minor"] == "40000" and ct["returns_minor"] == "5000"
+    assert ct["invoices"] == 2 and ct["not_arrived_minor"] == "25000"
+    bank = _report(c1, owner, "today", method="bank")["totals"]
+    assert bank["revenue_minor"] == "10000" and bank["invoices"] == 1
+    assert bank["not_arrived_minor"] == "0"
+    nets = sum(_i(_report(c1, owner, "today", method=m)["totals"]["net_minor"]) for m in METHODS)
+    assert nets == _i(t["net_minor"]) == 60000
+    # فرع بحري وحده: التحويل الذي لم يصل في «آجل»
+    bahri = _report(c1, owner, "today", branch_id=shop["bahri"].id)["totals"]
+    assert (bahri["bank_minor"], bahri["credit_minor"]) == ("0", "25000")
+
+
 def test_csv_in_pounds_with_scope_and_total(shop: dict[str, Any]) -> None:
     c1, owner = shop["c1"], shop["owner"]
     assert pounds("16535000") == "165350.00" and pounds("-2000") == "-20.00" and pounds(5) == "0.05"

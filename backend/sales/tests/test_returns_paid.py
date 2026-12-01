@@ -402,10 +402,17 @@ def test_return_after_not_arrived_without_customer_pays_nothing_out(ctx: dict[st
         payments=[("cash", "4000"), ("bank", "6000")],
         shift_id=sid,
     )
+    from sales.duplicates import sale_detail
+
+    with tenant_context(ctx["tenant"].id):
+        assert sale_detail(sale)["uncollected_minor"] == "6000"
     as_bank = ret_op(ctx, sale, qty="1000", value=5000, parts=(0, 5000, 0), shift_id=sid)
     assert do_push(ctx, as_bank) == ["conflicted"]
     first = ret_op(ctx, sale, qty="1000", value=5000, parts=(5000, 0, 0), shift_id=sid)
     assert do_push(ctx, first) == ["accepted"]
+    # «غير محصَّل» على الفاتورة يُنقص بما خُصم بالمرتجع (0005 §٣٠٠)
+    with tenant_context(ctx["tenant"].id):
+        assert sale_detail(sale)["uncollected_minor"] == "1000"
     second = ret_op(ctx, sale, qty="1000", value=5000, parts=(1000, 0, 4000), shift_id=sid)
     assert do_push(ctx, second) == ["accepted"]
     assert _refunds(ctx, sid) == 4000
@@ -415,3 +422,4 @@ def test_return_after_not_arrived_without_customer_pays_nothing_out(ctx: dict[st
         )
         assert rows == [(1000, 0, 4000), (5000, 0, 0)]
         assert all(r.party_id is None for r in SaleReturn.objects.all())
+        assert sale_detail(sale)["uncollected_minor"] == "0"
