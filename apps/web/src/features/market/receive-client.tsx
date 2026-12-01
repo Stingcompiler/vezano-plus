@@ -34,7 +34,29 @@ interface RLine {
   price_minor: string;
 }
 
+/** M-01 (د-١): هل الاستلام فعل واحد يُدخل المخزون، أو ما الخطوة الناقصة (0005 §٣٠٣). */
+export interface ReceiveLedger {
+  m3: boolean;
+  supplier_linked: boolean;
+  can_convert: boolean;
+  one_step: boolean;
+  missing: "" | "m3" | "link" | "mapping" | "permission";
+  party_name: string;
+  branch_name: string;
+  lines: {
+    offer_id: string;
+    offer_name: string;
+    supplier_unit: string;
+    item_name: string;
+    unit_name: string;
+    factor_milli: string;
+    price_minor: string;
+  }[];
+  unmapped: { offer_id: string; name: string; unit_name: string }[];
+}
+
 interface Payload {
+  ledger?: ReceiveLedger | null | undefined;
   order: OrderRow;
   shipment: {
     id: string;
@@ -60,7 +82,124 @@ type Done = Detail & {
   shipment_id?: string;
   gap: number;
   dispute_opened: boolean;
+  posted?: { converted: boolean; code: string; local_number: string } | null | undefined;
 };
+
+const itemsWord = (n: number) =>
+  n === 1
+    ? "صنف واحد"
+    : n === 2
+      ? "صنفان"
+      : n === 3
+        ? "ثلاثة أصناف"
+        : n <= 10
+          ? `${n} أصناف`
+          : `${n} صنفاً`;
+const qtyOfMilli = (milli: bigint) => {
+  const whole = milli / 1000n;
+  const frac = (milli % 1000n).toString().padStart(3, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : String(whole);
+};
+const toBig = (v: string) => (/^\d+$/.test(v.trim()) ? BigInt(v.trim()) : 0n);
+
+/** معاينة أثر الفعل الواحد بنصوص LINK-03 نفسها: المستند، والمخزون، وذمّة المورد، وما لا يحدث. */
+function OneStepPreview({
+  ledger,
+  shipmentLabel,
+  received,
+}: {
+  ledger: ReceiveLedger;
+  shipmentLabel: string;
+  received: (offerId: string) => string;
+}) {
+  const rows = ledger.lines.map((l) => {
+    const n = toBig(received(l.offer_id));
+    return { ...l, n, myQty: n * BigInt(l.factor_milli), value: n * BigInt(l.price_minor) };
+  });
+  const payable = rows.reduce((a, r) => a + r.value, 0n);
+  return (
+    <>
+      <h3 className="cat-head__title">معاينة الأثر قبل التحويل</h3>
+      <dl className="mp-preview">
+        <dt>مستند استلام جديد في دفترك</dt>
+        <dd>
+          PD-…
+          <div className="mp-reason">
+            يشير إلى شحنة السوق {shipmentLabel} كمصدر — مصدر واحد معلَن
+          </div>
+        </dd>
+        <dt>المخزون — {ledger.branch_name}</dt>
+        <dd>
+          {rows.map((l) => (
+            <div key={l.offer_id}>
+              {l.item_name} · <span className="sting-mono">{qtyOfMilli(l.myQty)}</span>{" "}
+              {l.unit_name} (<span className="sting-mono">{String(l.n)}</span> {l.supplier_unit} ×{" "}
+              <span className="sting-mono">{qtyOfMilli(BigInt(l.factor_milli))}</span>)
+            </div>
+          ))}
+          <div className="mp-reason">{itemsWord(rows.length)} بوحداتك بعد التحويل المؤكَّد</div>
+        </dd>
+        <dt>ذمّة المورد</dt>
+        <dd>
+          <span className="sting-mono">{formatMinor(String(payable))}</span>
+          <div className="mp-reason">تُسجَّل كما في الطلب المؤكَّد، لا كما في أي سعر حالي</div>
+        </dd>
+        <dt>ما لا يحدث</dt>
+        <dd>
+          <strong>لا سداد</strong>
+          <div className="mp-reason">التحويل يسجّل الالتزام ولا يدفع شيئاً</div>
+        </dd>
+      </dl>
+      <p className="acc-choice__note">
+        لا شيء من هذا يحدث قبل ضغطك. المعاينة هي العقد: تقرأ الأثر كاملاً ثم تُقرّه.
+      </p>
+    </>
+  );
+}
+
+/** الخطوة الناقصة قبل الاستلام بفعل واحد — بزرّها (M-01). */
+function MissingStep({ ledger, onGo }: { ledger: ReceiveLedger; onGo: (href: string) => void }) {
+  if (ledger.missing === "m3")
+    return (
+      <p className="acc-choice__note">
+        ربط السوق بدفترك غير مفعَّل لمنشأتك بعد، فأدخِل البضاعة مخزونك بمستند شراء.
+      </p>
+    );
+  if (ledger.missing === "link")
+    return (
+      <>
+        <p className="acc-choice__note">
+          لإدخال البضاعة المخزون: اربط المورد بمنشأته، ثم طابق الأصناف، ثم حوّل الاستلام إلى مستند
+          شراء.
+        </p>
+        <div className="acc-actions">
+          <Button onClick={() => onGo("/market/link/parties")}>اربط المورد</Button>
+        </div>
+      </>
+    );
+  if (ledger.missing === "mapping")
+    return (
+      <>
+        <p className="acc-choice__note">
+          الاستلام فيه صنف لم يُطابَق بعد، فلا يُعرف أيّ مخزون يدخل.
+        </p>
+        <ul className="cus-list">
+          {ledger.unmapped.map((u) => (
+            <li key={u.offer_id}>
+              <strong>{u.name}</strong>
+              <div className="cus-sub">{u.unit_name} — بلا مطابقة</div>
+            </li>
+          ))}
+        </ul>
+        <div className="acc-actions">
+          <Button onClick={() => onGo("/market/link/items")}>طابق الأصناف</Button>
+        </div>
+      </>
+    );
+  if (ledger.missing === "permission")
+    return <p className="acc-choice__note">التحويل للمالك ومدير الفرع — التزام مالي.</p>;
+  return null;
+}
 
 const ordinal = (n: number) =>
   ["", "الأولى", "الثانية", "الثالثة", "الرابعة", "الخامسة"][n] ?? `رقم ${n}`;
@@ -132,8 +271,9 @@ export function ReceiveClient({ id }: { id: string }) {
     );
   }, 0);
   const invalid = over.length > 0 || rejectedNoReason.length > 0;
+  const oneStep = Boolean(p?.ledger?.one_step);
 
-  const submit = async (withDispute: boolean) => {
+  const submit = async (withDispute: boolean, postToLedger = false) => {
     setAttempted(true);
     setServerError(null);
     if (invalid || busy || !p?.shipment) return;
@@ -144,6 +284,7 @@ export function ReceiveClient({ id }: { id: string }) {
         body: {
           shipment_id: p.shipment.id,
           open_dispute: withDispute,
+          post_to_ledger: postToLedger,
           lines: lines.map((l) => ({
             offer_id: l.offer_id,
             qty_received: num(edits[l.offer_id]?.received ?? "0"),
@@ -197,7 +338,9 @@ export function ReceiveClient({ id }: { id: string }) {
                 }
               >
                 <p className="acc-lead">
-                  سُجّل الاستلام في السوق. لم يدخل المخزون بعد.{" "}
+                  {done.posted?.converted
+                    ? "سُجّل الاستلام ودخل المخزون."
+                    : "سُجّل الاستلام في السوق. لم يدخل المخزون بعد."}{" "}
                   <span className="sting-mono">{done.received}</span>
                   {done.gap ? (
                     <>
@@ -209,12 +352,32 @@ export function ReceiveClient({ id }: { id: string }) {
                     " · مطابقة"
                   )}
                 </p>
-                <p className="acc-choice__note">
-                  <strong>الذمّة من المستلم</strong> · حين يدخل المخزون تُقيَّد قيمة ما استُلم فقط.
-                  والمرفوض لا يُقيَّد ولا يُحذف — يبقى بندَ مطالبة. قيمة المستلم{" "}
-                  <span className="sting-mono">{formatMinor(done.received_value_minor)}</span>.
-                </p>
-                {done.ledger && done.shipment_id ? (
+                {done.posted?.converted ? (
+                  <>
+                    <p className="acc-choice__note">
+                      مستند الشراء: <span className="sting-mono">{done.posted.local_number}</span>
+                    </p>
+                    <p className="acc-choice__note">
+                      <strong>الذمّة من المستلم</strong> · تُقيَّد قيمة ما استُلم فقط. والمرفوض لا
+                      يُقيَّد ولا يُحذف — يبقى بندَ مطالبة. قيمة المستلم{" "}
+                      <span className="sting-mono">{formatMinor(done.received_value_minor)}</span>.
+                    </p>
+                  </>
+                ) : (
+                  <p className="acc-choice__note">
+                    <strong>الذمّة من المستلم</strong> · حين يدخل المخزون تُقيَّد قيمة ما استُلم
+                    فقط. والمرفوض لا يُقيَّد ولا يُحذف — يبقى بندَ مطالبة. قيمة المستلم{" "}
+                    <span className="sting-mono">{formatMinor(done.received_value_minor)}</span>.
+                  </p>
+                )}
+                {done.posted &&
+                !done.posted.converted &&
+                done.posted.code === "duplicate_receipt" ? (
+                  <p className="acc-choice__note">
+                    <strong>هذه الشحنة سُجِّلت يدوياً بالفعل</strong>
+                  </p>
+                ) : null}
+                {done.ledger && done.shipment_id && !done.posted?.converted ? (
                   <LedgerStep
                     ledger={done.ledger}
                     shipmentId={done.shipment_id}
@@ -386,14 +549,24 @@ export function ReceiveClient({ id }: { id: string }) {
                   </tbody>
                 </LinesTable>
                 <div className="pub-cols">
-                  <div>
-                    <strong>ما يكتبه هذا الإجراء:</strong>
-                    <p className="acc-choice__note">
-                      يسجّل في السوق ما استلمته فعلاً وما رفضته. لا يُدخل المخزون ولا يكتب ذمّة في
-                      دفترك — يدخلان حين تحوّل الاستلام إلى مستند شراء بعد ربط المورد بمنشأته.
-                      المشحون غير المستلم لا يُحتسب عليك.
-                    </p>
-                  </div>
+                  {oneStep ? (
+                    <div>
+                      <strong>ما يكتبه هذا الإجراء في دفترك:</strong>
+                      <p className="acc-choice__note">
+                        إدخال مخزون بالكميات المستلمة فعلاً، وذمة للمورد بقيمة المستلم وحده. المشحون
+                        غير المستلم لا يُخصم من مخزونك ولا يُحتسب عليك.
+                      </p>
+                    </div>
+                  ) : (
+                    <div>
+                      <strong>ما يكتبه هذا الإجراء:</strong>
+                      <p className="acc-choice__note">
+                        يسجّل في السوق ما استلمته فعلاً وما رفضته. لا يُدخل المخزون ولا يكتب ذمّة في
+                        دفترك — يدخلان حين تحوّل الاستلام إلى مستند شراء بعد ربط المورد بمنشأته.
+                        المشحون غير المستلم لا يُحتسب عليك.
+                      </p>
+                    </div>
+                  )}
                   <div>
                     <strong>ما لا يكتبه:</strong>
                     <p className="acc-choice__note">
@@ -403,6 +576,15 @@ export function ReceiveClient({ id }: { id: string }) {
                     </p>
                   </div>
                 </div>
+                {oneStep && p.ledger ? (
+                  <OneStepPreview
+                    ledger={p.ledger}
+                    shipmentLabel={p.shipment.ref_label}
+                    received={(oid) => edits[oid]?.received ?? "0"}
+                  />
+                ) : p.ledger ? (
+                  <MissingStep ledger={p.ledger} onGo={(href) => router.push(href)} />
+                ) : null}
                 {gapTotal > 0 ? (
                   <SwitchField
                     label="افتح خلافاً بالأدلة"
@@ -412,7 +594,11 @@ export function ReceiveClient({ id }: { id: string }) {
                   />
                 ) : null}
                 <div className="acc-actions">
-                  {gapTotal > 0 ? (
+                  {oneStep ? (
+                    <Button pos loading={busy} onClick={() => void submit(openDispute, true)}>
+                      سجّل الاستلام وأدخل المخزون
+                    </Button>
+                  ) : gapTotal > 0 ? (
                     <>
                       <Button pos loading={busy} onClick={() => void submit(true)}>
                         تسجيل الاستلام وفتح خلاف الفارق
@@ -431,9 +617,6 @@ export function ReceiveClient({ id }: { id: string }) {
                     onClick={() => router.push(`/market/orders/${id}/cancel-remaining`)}
                   >
                     إلغاء المتبقي
-                  </Button>
-                  <Button variant="quiet" onClick={() => router.push("/market/link/receipts")}>
-                    تحويل الاستلام إلى مستند مخزني
                   </Button>
                 </div>
               </>

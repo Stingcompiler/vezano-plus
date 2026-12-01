@@ -888,8 +888,12 @@ def ship(
 # ------------------------------------------------------------------ الاستلام (ORD-09)
 
 
-def receive_payload(o: MarketOrder, shipment_id: uuid.UUID | None) -> dict[str, Any]:
-    """أربعة أعمدة وعمود تعدّه: مطلوب/مؤكَّد/مشحون (دعوى المورد)/مستلم سابقاً — والخامس عدّك."""
+def receive_payload(
+    o: MarketOrder, shipment_id: uuid.UUID | None, viewer: home.Viewer | None = None
+) -> dict[str, Any]:
+    """أربعة أعمدة وعمود تعدّه: مطلوب/مؤكَّد/مشحون (دعوى المورد)/مستلم سابقاً — والخامس عدّك.
+    و`ledger` (M-01، د-١): هل الاستلام فعل واحد يُدخل المخزون، أو ما الخطوة الناقصة."""
+    from market.link_docs import receive_ledger
     from market.orders import order_payload
 
     agreed = _agreed_lines(o)
@@ -936,6 +940,9 @@ def receive_payload(o: MarketOrder, shipment_id: uuid.UUID | None) -> dict[str, 
         ),
         "pending_shipments": [f"SH-{x.number:02d}" for x in ships if x.received_at is None],
         "lines": rows,
+        "ledger": receive_ledger(viewer, sh if sh and sh.received_at is None else None)
+        if viewer is not None
+        else None,
     }
 
 
@@ -944,7 +951,7 @@ def receive(
 ) -> tuple[MarketOrder, MarketShipment, int]:
     """(الطلب، الشحنة، الفارق): الاستلام التراكمي لا يتجاوز المشحون (ACC-128) — الزيادة بسبب مكتوب
     تُحال إلى مراجعة الفرق؛ المرفوض لا يُقيَّد ولا يُحذف؛ دفتران مستقلان والفارق خلافٌ لا تسوية
-    (ACC-132)؛ لا حركة مخزون هنا (LINK-03 مقفل M3)."""
+    (ACC-132)؛ لا حركة مخزون هنا — الفعل الواحد (M-01) يستدعي بعده تحويل LINK-03 نفسه في العرض."""
     found = load_order(order_id)
     if found is None or found[1] != "buyer":
         raise MarketRejected("not_found")

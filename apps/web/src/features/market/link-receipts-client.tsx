@@ -188,7 +188,7 @@ export function LinkReceiptsClient() {
   const dup = pv?.duplicates[0] ?? null;
 
   return (
-    <Frame title="الربط" nav={<AppNav currentId="inventory" />} footer={null}>
+    <Frame title="الربط" nav={<AppNav currentId="market-link" />} footer={null}>
       <div className="sys mp cus" data-screen="LINK-03" data-state={state}>
         <div className="cat-table pos-card">
           <div className="cat-head">

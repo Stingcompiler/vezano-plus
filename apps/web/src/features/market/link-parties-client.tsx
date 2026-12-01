@@ -37,6 +37,8 @@ interface PartyRow {
   documents: number;
   balance_minor: string;
   link: Link | null;
+  /** آخر رفض بسببه حين لا ربط قائماً (M-02). */
+  rejected?: (Link & { note: string }) | null | undefined;
 }
 interface Candidate {
   tenant_id: string;
@@ -162,7 +164,7 @@ export function LinkPartiesClient() {
   const chosenCand = candidates?.find((c) => c.tenant_id === chosen) ?? null;
 
   return (
-    <Frame title="الربط" nav={<AppNav currentId="parties" />} footer={null}>
+    <Frame title="الربط" nav={<AppNav currentId="market-link" />} footer={null}>
       <div className="sys mp cus" data-screen="LINK-01" data-state={state}>
         <div className="cat-table pos-card">
           <div className="cat-head">
@@ -287,6 +289,11 @@ export function LinkPartiesClient() {
                       ) : (
                         <Status state="saved_local" label="غير مربوط" />
                       )}
+                      {!p.link && p.rejected ? (
+                        <div className="cus-sub">
+                          رفضت {p.rejected.counterparty_name} الطلب: {p.rejected.note}
+                        </div>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

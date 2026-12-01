@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from django.db import transaction
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -21,7 +22,7 @@ from market import order_flow as flow_svc
 from market import orders as orders_svc
 from market import services
 from market import settlement as settle_svc
-from market.models import MarketAccount, MarketInvite, MarketOrder, MarketReport
+from market.models import MarketAccount, MarketInvite, MarketOrder, MarketPayment, MarketReport
 
 
 def _ctx(request: Request) -> tuple[AuthContext | None, Any]:
@@ -1215,7 +1216,8 @@ class MarketOrderReceiveView(APIView):
             found = flow_svc.load_order(order_id)
             if found is None or found[1] != "buyer":
                 return Response({"detail": "not_found"}, status=404)
-            return Response(flow_svc.receive_payload(found[0], sid))
+            v = home.viewer_for(_auth.user, _auth.device)
+            return Response(flow_svc.receive_payload(found[0], sid, v))
 
     @extend_schema(request=None, responses={200: None, 400: None, 403: None, 404: None})
     def post(self, request: Request, order_id: uuid.UUID) -> Response:
@@ -1234,6 +1236,12 @@ class MarketOrderReceiveView(APIView):
                 if e.code == "not_found":
                     return Response({"detail": "not_found"}, status=404)
                 return _reject(e)
+            # M-01 (د-١): «سجّل الاستلام وأدخل المخزون» — التحويل نفسه في المعاملة نفسها
+            posted = (
+                link_docs_svc.post_after_receive(actor=auth.user, viewer=v, shipment_id=sh.id)
+                if body.get("post_to_ledger") is True
+                else None
+            )
             return Response(
                 {
                     **flow_svc.detail_payload(o, "buyer"),
@@ -1241,6 +1249,7 @@ class MarketOrderReceiveView(APIView):
                     "shipment_id": str(sh.id),
                     "gap": gap,
                     "dispute_opened": sh.dispute_opened,
+                    "posted": posted,
                 }
             )
 
@@ -1470,7 +1479,8 @@ class MarketOrderPaymentsView(APIView):
             found = _side_or_404(order_id)
             if isinstance(found, Response):
                 return found
-            return Response(settle_svc.payments_payload(found[0], found[1]))
+            v = home.viewer_for(_auth.user, _auth.device)
+            return Response(settle_svc.payments_payload(found[0], found[1], v))
 
     @extend_schema(request=None, responses={201: None, 400: None, 403: None, 404: None})
     def post(self, request: Request, order_id: uuid.UUID) -> Response:
@@ -1480,15 +1490,25 @@ class MarketOrderPaymentsView(APIView):
         auth, tid = r
         body: dict[str, Any] = request.data if isinstance(request.data, dict) else {}
         with tenant_context(tid):
+            v = home.viewer_for(auth.user, auth.device)
             try:
-                pay = settle_svc.record_payment(actor=auth.user, order_id=order_id, body=body)
+                # M-06: الإثبات وسند الصرف معاً أو لا شيء — نقطة حفظ واحدة
+                with transaction.atomic():
+                    pay = settle_svc.record_payment(actor=auth.user, order_id=order_id, body=body)
+                    if body.get("record_in_ledger") is True:
+                        pay = settle_svc.record_in_ledger(
+                            actor=auth.user,
+                            viewer=v,
+                            pay=pay,
+                            device_id=auth.device.id if auth.device else uuid.UUID(int=0),
+                        )
             except services.MarketRejected as e:
                 if e.code == "not_found":
                     return Response({"detail": "not_found"}, status=404)
                 return _reject(e)
             found = flow_svc.load_order(order_id)
             assert found is not None
-            payload = settle_svc.payments_payload(found[0], "buyer")
+            payload = settle_svc.payments_payload(found[0], "buyer", v)
             return Response({**payload, "created": settle_svc.payment_payload(pay)}, status=201)
 
 
@@ -1522,6 +1542,20 @@ class MarketOrderPaymentActionView(APIView):
                     pay = settle_svc.remind_payment(
                         actor=auth.user, order_id=order_id, payment_id=payment_id
                     )
+                elif action == "ledger":
+                    # M-06: تسجيل إثبات مرفوع سابقاً سندَ صرف في دفتري — مرة واحدة ولو أُعيد
+                    found_b = flow_svc.load_order(order_id)
+                    if found_b is None or found_b[1] != "buyer":
+                        return Response({"detail": "not_found"}, status=404)
+                    target = MarketPayment.objects.filter(id=payment_id, order=found_b[0]).first()
+                    if target is None:
+                        return Response({"detail": "not_found"}, status=404)
+                    pay = settle_svc.record_in_ledger(
+                        actor=auth.user,
+                        viewer=v,
+                        pay=target,
+                        device_id=auth.device.id if auth.device else uuid.UUID(int=0),
+                    )
                 else:
                     return Response({"detail": "not_found"}, status=404)
             except services.MarketRejected as e:
@@ -1532,8 +1566,8 @@ class MarketOrderPaymentActionView(APIView):
             assert found is not None
             return Response(
                 {
-                    **settle_svc.payments_payload(found[0], found[1]),
-                    "payment": settle_svc.payment_payload(pay),
+                    **settle_svc.payments_payload(found[0], found[1], v),
+                    "payment": settle_svc.payment_payload(pay, found[1]),
                 }
             )
 
@@ -1698,7 +1732,7 @@ class MarketLinkPartyActionView(APIView):
 
 
 class MarketLinkIncomingView(APIView):
-    """LINK-01 (الطرف الآخر): طلبات الربط الواردة إلى منشأتي."""
+    """LINK-06 «طلبات ربط من عملائك» (M-02): طلبات الربط الواردة إلى منشأتي."""
 
     permission_classes = (IsAuthenticated,)
 
@@ -1713,7 +1747,7 @@ class MarketLinkIncomingView(APIView):
 
 
 class MarketLinkIncomingActionView(APIView):
-    """LINK-01 (الطرف الآخر): `accept` / `reject` — المالك وحده."""
+    """LINK-06 (الطرف الآخر): `accept` / `reject {reason}` — المالك وحده؛ الرفض بسبب مكتوب."""
 
     permission_classes = (IsAuthenticated,)
 
@@ -1724,11 +1758,16 @@ class MarketLinkIncomingActionView(APIView):
             return Response({"detail": "tenant_session_required"}, status=status.HTTP_403_FORBIDDEN)
         if action not in {"accept", "reject"}:
             return Response({"detail": "unknown_action"}, status=404)
+        body: dict[str, Any] = request.data if isinstance(request.data, dict) else {}
         with tenant_context(tid):
             v = home.viewer_for(auth.user, auth.device)
             try:
                 link = link_svc.decide_incoming(
-                    actor=auth.user, viewer=v, link_id=link_id, accept=action == "accept"
+                    actor=auth.user,
+                    viewer=v,
+                    link_id=link_id,
+                    accept=action == "accept",
+                    reason=str(body.get("reason") or ""),
                 )
             except services.MarketRejected as e:
                 if e.code == "not_found":

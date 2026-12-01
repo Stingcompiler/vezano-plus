@@ -8,6 +8,7 @@ import {
   moneyInputToMinor,
   Notice,
   Status,
+  SwitchField,
   TextField,
 } from "@sting/ui-web";
 import { useRouter } from "next/navigation";
@@ -48,6 +49,15 @@ interface Payment {
   reminded_at: string;
   hours_since_upload: number;
   stale: boolean;
+  /** M-06: سند الصرف في دفتري لهذا الإثبات (للمشتري وحده). */
+  ledger_receipt_number?: string | undefined;
+}
+
+/** M-06 (د-٢): هل يُعرض خيار سند الصرف — والناقص إن لم يُعرض. */
+interface LedgerOption {
+  available: boolean;
+  missing: "" | "m3" | "link" | "permission";
+  party_name: string;
 }
 
 interface Payload {
@@ -58,6 +68,7 @@ interface Payload {
   paid_minor: string;
   open_orders: { id: string; number_label: string; due_minor: string }[];
   stale_hours: number;
+  ledger?: LedgerOption | null | undefined;
   created?: Payment;
   payment?: Payment;
 }
@@ -98,6 +109,8 @@ export function PaymentClient({ id }: { id: string }) {
   const [err, setErr] = useState<{ code: string; extra: Record<string, string> } | null>(null);
   const [created, setCreated] = useState<Payment | null>(null);
   const [matched, setMatched] = useState<Payment | null>(null);
+  // M-06: اختيار صريح لا افتراض — لا سند صرف بلا ضغط
+  const [toLedger, setToLedger] = useState(false);
   const appRef = useRef(app);
   appRef.current = app;
 
@@ -150,6 +163,7 @@ export function PaymentClient({ id }: { id: string }) {
           transfer_ref: ref,
           transferred_on: on,
           allocations,
+          record_in_ledger: toLedger && Boolean(p?.ledger?.available),
         } as never,
       });
       const b = (r.data ?? r.error) as unknown as
@@ -169,7 +183,7 @@ export function PaymentClient({ id }: { id: string }) {
     }
   };
 
-  const act = async (pay: Payment, action: "match" | "reject" | "remind") => {
+  const act = async (pay: Payment, action: "match" | "reject" | "remind" | "ledger") => {
     if (busy) return;
     setBusy(`${action}:${pay.id}`);
     try {
@@ -177,10 +191,13 @@ export function PaymentClient({ id }: { id: string }) {
         params: { path: { order_id: id, payment_id: pay.id, action } },
         body: {} as never,
       });
-      const b = r.data as unknown as Payload | undefined;
-      if (r.response.ok && b) {
+      const b = (r.data ?? r.error) as unknown as Payload | { detail?: string } | undefined;
+      if (r.response.ok && b && "payments" in b) {
         setP(b);
         if (action === "match" && b.payment) setMatched(b.payment);
+      } else if (action === "ledger") {
+        const e = b as { detail?: string } | undefined;
+        setErr({ code: e?.detail ?? "server_error", extra: {} });
       }
     } finally {
       setBusy("");
@@ -243,11 +260,15 @@ export function PaymentClient({ id }: { id: string }) {
                     ? "اكتب المبلغ بالجنيه بمنزلتين على الأكثر."
                     : err.code === "reference_used"
                       ? `الإيصال نفسه استُخدم في طلب سابق (${err.extra.order_number_label ?? ""} · ${err.extra.payment ?? ""}).`
-                      : err.code === "amount_mismatch"
-                        ? `المبلغ ${formatMinor(err.extra.amount_minor ?? "0")} يخالف المستحقّ ${formatMinor(err.extra.due_minor ?? "0")} بلا بيان.`
-                        : err.code === "allocation_mismatch"
-                          ? `مجموع التوزيع ${formatMinor(err.extra.allocated_minor ?? "0")} لا يساوي المبلغ ${formatMinor(err.extra.amount_minor ?? "0")}.`
-                          : "تعذّر تسجيل الإيصال."}
+                      : err.code === "ledger_reference_used"
+                        ? "مرجع التحويل مستعمل في سند آخر في دفترك — لم يُسجَّل الإيصال ولا السند."
+                        : err.code === "permission_denied"
+                          ? "الدفع للمورد للمدير والمالك"
+                          : err.code === "amount_mismatch"
+                            ? `المبلغ ${formatMinor(err.extra.amount_minor ?? "0")} يخالف المستحقّ ${formatMinor(err.extra.due_minor ?? "0")} بلا بيان.`
+                            : err.code === "allocation_mismatch"
+                              ? `مجموع التوزيع ${formatMinor(err.extra.allocated_minor ?? "0")} لا يساوي المبلغ ${formatMinor(err.extra.amount_minor ?? "0")}.`
+                              : "تعذّر تسجيل الإيصال."}
                 </p>
                 <p className="acc-choice__note">
                   <strong>لا استخدام مكرر</strong> · مرجع التحويل يُطابَق مرة واحدة. والفرق عن
@@ -403,6 +424,23 @@ export function PaymentClient({ id }: { id: string }) {
                           }
                           label={pay.status_label}
                         />
+                        {p.side === "buyer" && pay.ledger_receipt_number ? (
+                          <div className="cus-sub">
+                            سند صرف <span className="sting-mono">{pay.ledger_receipt_number}</span>
+                          </div>
+                        ) : p.side === "buyer" &&
+                          p.ledger?.available &&
+                          pay.status !== "rejected" ? (
+                          <div className="acc-actions">
+                            <Button
+                              variant="secondary"
+                              loading={busy === `ledger:${pay.id}`}
+                              onClick={() => void act(pay, "ledger")}
+                            >
+                              سجّل الدفع في دفترك أيضاً (سند صرف)
+                            </Button>
+                          </div>
+                        ) : null}
                         {p.side === "supplier" && pay.status === "recorded" ? (
                           <div className="acc-actions">
                             <Button
@@ -487,6 +525,21 @@ export function PaymentClient({ id }: { id: string }) {
                             {formatMinor(moneyInputToMinor(amount) || "0")}
                           </span>
                         </p>
+                      </>
+                    ) : null}
+                    {p.ledger?.available ? (
+                      <>
+                        <SwitchField
+                          label="سجّل الدفع في دفترك أيضاً (سند صرف)"
+                          checked={toLedger}
+                          onChange={setToLedger}
+                          hint={`سند صرف إلى ${p.ledger.party_name} بالمبلغ والمرجع نفسيهما`}
+                        />
+                        {toLedger ? (
+                          <p className="acc-choice__note">
+                            التحويل الصادر يخفّض ما له علينا فوراً — أرسلته أنت.
+                          </p>
+                        ) : null}
                       </>
                     ) : null}
                     <div className="acc-actions">

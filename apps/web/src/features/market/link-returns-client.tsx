@@ -187,7 +187,7 @@ export function LinkReturnsClient() {
   ];
 
   return (
-    <Frame title="الربط" nav={<AppNav currentId="inventory" />} footer={null}>
+    <Frame title="الربط" nav={<AppNav currentId="market-link" />} footer={null}>
       <div className="sys mp cus" data-screen="LINK-05" data-state={state}>
         <div className="cat-table pos-card">
           <div className="cat-head">
