@@ -458,6 +458,13 @@ test.describe("REP-01", () => {
       state: "permission_denied",
       texts: fromFrame("REP-01", "permission_denied", ["مدير الفرع يرى فرعه"]),
     });
+    // 0005 §٣٠١: نصّ الإطار لفرعٍ واحد لا يصدق على مديرة الفرعين
+    await expect(root).toContainText(
+      "يرى أرقام فروعه كاملةً فرعاً فرعاً، ولا يرى مجموعها ولا المقارنة بينها.",
+    );
+    await expect(root).not.toContainText(
+      "يرى أرقام فرعه كاملةً ولا يرى الفروع الأخرى ولا المقارنة بينها.",
+    );
   });
 });
 

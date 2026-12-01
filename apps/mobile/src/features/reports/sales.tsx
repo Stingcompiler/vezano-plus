@@ -308,7 +308,9 @@ export function SalesReport() {
       {showDenied ? (
         <StateView state="permission_denied" title={tx(T, "مدير الفرع يرى فرعه")}>
           <AppText variant="secondary">
-            {tx(T, "يرى أرقام فرعه كاملةً ولا يرى الفروع الأخرى ولا المقارنة بينها.")}
+            {branchChips.length > 1
+              ? tx(T, "يرى أرقام فروعه كاملةً فرعاً فرعاً، ولا يرى مجموعها ولا المقارنة بينها.")
+              : tx(T, "يرى أرقام فرعه كاملةً ولا يرى الفروع الأخرى ولا المقارنة بينها.")}
           </AppText>
           <AppText variant="secondary">
             {denied
