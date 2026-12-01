@@ -438,7 +438,8 @@ class PurchaseOrder(TenantScoped):
 
     class Status(models.TextChoices):
         DRAFT = "draft", "مسودة"
-        OPEN = "open", "مفتوحة"
+        #: محفوظ ولم يُطبع ولم يُشارَك — «مُرسل» بعد الطباعة أو المشاركة وحدها (د-٦، 0005 §٣٠٢)
+        OPEN = "open", "محفوظ — لم يُرسل"
         SENT = "sent", "مُرسل"
         UNSENT = "unsent", "لم يُرسل"
         PARTIAL = "partial", "استُلم جزئياً"

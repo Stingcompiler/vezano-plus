@@ -11,6 +11,7 @@ import { Block, Head, Lead, M, Note, Notice, Strong } from "@/components/purchas
 import { useSession } from "@/lib/session";
 
 import { toMilli, useServerView } from "./lib";
+import { type SendableOrder, useOrderSend } from "./order-send";
 import type { OrdersPayload } from "./orders";
 import { PUR_TEXTS } from "./texts";
 
@@ -52,10 +53,7 @@ interface Preview {
   estimated_total_minor: string;
   estimated_partial: boolean;
 }
-interface Order {
-  id: string;
-  number: string;
-  status: string;
+interface Order extends SendableOrder {
   status_label: string;
 }
 
@@ -95,6 +93,7 @@ export function OrderNewScreen() {
   const [confirmed, setConfirmed] = useState(false);
   const [phase, setPhase] = useState<"idle" | "saving" | "sending">("idle");
   const [saved, setSaved] = useState<Order | null>(null);
+  const [shop, setShop] = useState("");
   const [attempted, setAttempted] = useState(false);
   const [netFail, setNetFail] = useState(false);
   const supplierId = supplier || suppliers[0]?.id || "";
@@ -142,17 +141,6 @@ export function OrderNewScreen() {
       { key: (ds.at(-1)?.key ?? 0) + 1, item_id: "", unit_code: "", qty: "" },
     ]);
 
-  const sendOf = async (id: string): Promise<Order | undefined> => {
-    const s = await api.POST("/api/inventory/purchasing/orders/{order_id}/{action}", {
-      params: { path: { order_id: id, action: "send" } },
-      body: {} as never,
-    });
-    const ok = s.data as unknown as { order?: Order } | undefined;
-    const bad = s.error as unknown as { extra?: { order?: Order } } | undefined;
-    const sb = ok ?? bad?.extra;
-    return sb?.order;
-  };
-
   const save = async () => {
     if (phase !== "idle") return;
     setAttempted(true);
@@ -165,10 +153,11 @@ export function OrderNewScreen() {
       const { data, response } = await api.POST("/api/inventory/purchasing/orders", {
         body: { supplier_id: supplierId, lines: lines(), confirmed } as never,
       });
-      const body = data as unknown as { order: Order } | undefined;
+      const body = data as unknown as { order: Order; shop_name: string } | undefined;
       if (!response.ok || !body) return;
-      setPhase("sending");
-      setSaved((await sendOf(body.order.id)) ?? body.order);
+      // الحفظ وحده «محفوظ — لم يُرسل»: الإرسال الفعلي طباعةٌ أو مشاركة بعده (د-٦، 0005 §٣٠٢)
+      setShop(body.shop_name);
+      setSaved(body.order);
     } catch {
       setNetFail(true);
     } finally {
@@ -176,23 +165,12 @@ export function OrderNewScreen() {
     }
   };
 
-  const resend = async () => {
-    if (!saved) return;
-    setPhase("sending");
-    try {
-      const o = await sendOf(saved.id);
-      if (o) setSaved(o);
-    } catch {
-      setNetFail(true);
-    } finally {
-      setPhase("idle");
-    }
-  };
+  const sender = useOrderSend(saved, shop, (o) => setSaved(o));
 
   const errors = preview?.errors ?? [];
   const errorAt = (i: number) => errors.find((e) => e.line === i);
   const state: State =
-    phase !== "idle"
+    phase !== "idle" || sender.busy
       ? "saving"
       : saved
         ? "success"
@@ -233,7 +211,7 @@ export function OrderNewScreen() {
               T,
               "الحفظ والإرسال فعلان منفصلان يظهران منفصلين: يُحفظ الأمر أولاً، ثم يُرسل للمورد.",
             )}
-            {phase === "saving"
+            {phase === "saving" && !sender.busy
               ? ` ${tx(T, "— يُحفظ الآن.")}`
               : ` ${tx(T, "— حُفظ، ويُرسل الآن.")}`}
           </Lead>
@@ -249,29 +227,24 @@ export function OrderNewScreen() {
 
       {state === "offline" ? <Notice state="offline" title={PUR_TEXTS.needsServer} /> : null}
 
-      {saved ? (
+      {saved && !sender.busy ? (
         <Notice
           state={saved.status === "unsent" ? "server_error" : "success"}
           title={
-            saved.status === "unsent" ? (
+            saved.status === "sent" ? (
               <>
-                {tx(T, "حُفظ الأمر")} <M>{saved.number}</M> {tx(T, "ولم يُرسل")}
+                {tx(T, "أُرسل الأمر")} <M>{saved.number}</M>
               </>
             ) : (
               <>
-                {tx(T, "أُرسل الأمر")} <M>{saved.number}</M>
+                {tx(T, "حُفظ الأمر")} <M>{saved.number}</M> {tx(T, "ولم يُرسل")}
               </>
             )
           }
           action={
             saved.status === "unsent" ? (
-              <Button
-                label={tx(T, "أعد الإرسال")}
-                financial
-                loading={phase !== "idle"}
-                onPress={() => void resend()}
-              />
-            ) : (
+              <Button label={tx(T, "أعد الإرسال")} financial onPress={() => sender.resend()} />
+            ) : saved.status === "sent" ? (
               <Button
                 label={tx(T, "تابع الأمر")}
                 financial
@@ -279,13 +252,31 @@ export function OrderNewScreen() {
                   router.push({ pathname: "/purchasing/orders/[id]", params: { id: saved.id } })
                 }
               />
+            ) : (
+              <View style={{ gap: SPACE["2"] }}>
+                <Button label={tx(T, "اطبع")} financial onPress={() => sender.send("print")} />
+                <Button
+                  label={tx(T, "شارك عبر واتساب")}
+                  variant="secondary"
+                  onPress={() => sender.send("whatsapp")}
+                />
+                <Button
+                  label={tx(T, "تابع الأمر")}
+                  variant="quiet"
+                  onPress={() =>
+                    router.push({ pathname: "/purchasing/orders/[id]", params: { id: saved.id } })
+                  }
+                />
+              </View>
             )
           }
         >
           <Lead>
             {saved.status === "unsent"
               ? tx(T, "الأمر محفوظ ومُعلَّم «لم يُرسل» مع زرّ إعادة.")
-              : tx(T, "الأمر محفوظ ومُرسل. لم يتحرّك مخزون ولا ذمّة.")}
+              : saved.status === "sent"
+                ? tx(T, "الأمر محفوظ ومُرسل. لم يتحرّك مخزون ولا ذمّة.")
+                : tx(T, "اطبعه أو شاركه عبر واتساب — يُعلَّم «مُرسل» بعدها.")}
           </Lead>
           <Lead>
             <Strong>{tx(T, "ما تغيّر")}</Strong>{" "}

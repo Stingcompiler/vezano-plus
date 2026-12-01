@@ -145,40 +145,41 @@ import * as P140 from "@/app/print/page";
 import * as P141 from "@/app/purchasing/cost-margin/page";
 import * as P142 from "@/app/purchasing/documents/[id]/page";
 import * as P143 from "@/app/purchasing/documents/[id]/return/page";
-import * as P144 from "@/app/purchasing/orders/[id]/document/page";
-import * as P145 from "@/app/purchasing/orders/[id]/page";
-import * as P146 from "@/app/purchasing/orders/new/page";
-import * as P147 from "@/app/purchasing/orders/page";
-import * as P148 from "@/app/purchasing/returns/[id]/page";
-import * as P149 from "@/app/register/page";
-import * as P150 from "@/app/reports/cash/page";
-import * as P151 from "@/app/reports/export/page";
-import * as P152 from "@/app/reports/margin/page";
-import * as P153 from "@/app/reports/page";
-import * as P154 from "@/app/reports/receivables/page";
-import * as P155 from "@/app/reports/stock/page";
-import * as P156 from "@/app/search/page";
-import * as P157 from "@/app/select-org/page";
-import * as P158 from "@/app/session-expired/page";
-import * as P159 from "@/app/setup-device/page";
-import * as P160 from "@/app/shifts/close/page";
-import * as P161 from "@/app/shifts/current/page";
-import * as P162 from "@/app/shifts/movements/page";
-import * as P163 from "@/app/shifts/open/page";
-import * as P164 from "@/app/shifts/review/page";
-import * as P165 from "@/app/status/page";
-import * as P166 from "@/app/support/page";
-import * as P167 from "@/app/sync/backup/page";
-import * as P168 from "@/app/sync/epoch/page";
-import * as P169 from "@/app/sync/import/page";
-import * as P170 from "@/app/sync/operations/[id]/page";
-import * as P171 from "@/app/sync/page";
-import * as P172 from "@/app/sync/recovery/page";
-import * as P173 from "@/app/sync/restore/page";
-import * as P174 from "@/app/sync/review/page";
-import * as P175 from "@/app/sync/storage/page";
-import * as P176 from "@/app/sync/update/page";
-import * as P177 from "@/app/welcome/page";
+import * as P144 from "@/app/purchasing/documents/new/page";
+import * as P145 from "@/app/purchasing/orders/[id]/document/page";
+import * as P146 from "@/app/purchasing/orders/[id]/page";
+import * as P147 from "@/app/purchasing/orders/new/page";
+import * as P148 from "@/app/purchasing/orders/page";
+import * as P149 from "@/app/purchasing/returns/[id]/page";
+import * as P150 from "@/app/register/page";
+import * as P151 from "@/app/reports/cash/page";
+import * as P152 from "@/app/reports/export/page";
+import * as P153 from "@/app/reports/margin/page";
+import * as P154 from "@/app/reports/page";
+import * as P155 from "@/app/reports/receivables/page";
+import * as P156 from "@/app/reports/stock/page";
+import * as P157 from "@/app/search/page";
+import * as P158 from "@/app/select-org/page";
+import * as P159 from "@/app/session-expired/page";
+import * as P160 from "@/app/setup-device/page";
+import * as P161 from "@/app/shifts/close/page";
+import * as P162 from "@/app/shifts/current/page";
+import * as P163 from "@/app/shifts/movements/page";
+import * as P164 from "@/app/shifts/open/page";
+import * as P165 from "@/app/shifts/review/page";
+import * as P166 from "@/app/status/page";
+import * as P167 from "@/app/support/page";
+import * as P168 from "@/app/sync/backup/page";
+import * as P169 from "@/app/sync/epoch/page";
+import * as P170 from "@/app/sync/import/page";
+import * as P171 from "@/app/sync/operations/[id]/page";
+import * as P172 from "@/app/sync/page";
+import * as P173 from "@/app/sync/recovery/page";
+import * as P174 from "@/app/sync/restore/page";
+import * as P175 from "@/app/sync/review/page";
+import * as P176 from "@/app/sync/storage/page";
+import * as P177 from "@/app/sync/update/page";
+import * as P178 from "@/app/welcome/page";
 
 export interface DesktopRoute {
   readonly path: string;
@@ -330,38 +331,39 @@ export const ROUTES: readonly DesktopRoute[] = [
   { path: "/purchasing/cost-margin", mod: P141 },
   { path: "/purchasing/documents/:id", mod: P142 },
   { path: "/purchasing/documents/:id/return", mod: P143 },
-  { path: "/purchasing/orders/:id/document", mod: P144 },
-  { path: "/purchasing/orders/:id", mod: P145 },
-  { path: "/purchasing/orders/new", mod: P146 },
-  { path: "/purchasing/orders", mod: P147 },
-  { path: "/purchasing/returns/:id", mod: P148 },
-  { path: "/register", mod: P149 },
-  { path: "/reports/cash", mod: P150 },
-  { path: "/reports/export", mod: P151 },
-  { path: "/reports/margin", mod: P152 },
-  { path: "/reports", mod: P153 },
-  { path: "/reports/receivables", mod: P154 },
-  { path: "/reports/stock", mod: P155 },
-  { path: "/search", mod: P156 },
-  { path: "/select-org", mod: P157 },
-  { path: "/session-expired", mod: P158 },
-  { path: "/setup-device", mod: P159 },
-  { path: "/shifts/close", mod: P160 },
-  { path: "/shifts/current", mod: P161 },
-  { path: "/shifts/movements", mod: P162 },
-  { path: "/shifts/open", mod: P163 },
-  { path: "/shifts/review", mod: P164 },
-  { path: "/status", mod: P165 },
-  { path: "/support", mod: P166 },
-  { path: "/sync/backup", mod: P167 },
-  { path: "/sync/epoch", mod: P168 },
-  { path: "/sync/import", mod: P169 },
-  { path: "/sync/operations/:id", mod: P170 },
-  { path: "/sync", mod: P171 },
-  { path: "/sync/recovery", mod: P172 },
-  { path: "/sync/restore", mod: P173 },
-  { path: "/sync/review", mod: P174 },
-  { path: "/sync/storage", mod: P175 },
-  { path: "/sync/update", mod: P176 },
-  { path: "/welcome", mod: P177 },
+  { path: "/purchasing/documents/new", mod: P144 },
+  { path: "/purchasing/orders/:id/document", mod: P145 },
+  { path: "/purchasing/orders/:id", mod: P146 },
+  { path: "/purchasing/orders/new", mod: P147 },
+  { path: "/purchasing/orders", mod: P148 },
+  { path: "/purchasing/returns/:id", mod: P149 },
+  { path: "/register", mod: P150 },
+  { path: "/reports/cash", mod: P151 },
+  { path: "/reports/export", mod: P152 },
+  { path: "/reports/margin", mod: P153 },
+  { path: "/reports", mod: P154 },
+  { path: "/reports/receivables", mod: P155 },
+  { path: "/reports/stock", mod: P156 },
+  { path: "/search", mod: P157 },
+  { path: "/select-org", mod: P158 },
+  { path: "/session-expired", mod: P159 },
+  { path: "/setup-device", mod: P160 },
+  { path: "/shifts/close", mod: P161 },
+  { path: "/shifts/current", mod: P162 },
+  { path: "/shifts/movements", mod: P163 },
+  { path: "/shifts/open", mod: P164 },
+  { path: "/shifts/review", mod: P165 },
+  { path: "/status", mod: P166 },
+  { path: "/support", mod: P167 },
+  { path: "/sync/backup", mod: P168 },
+  { path: "/sync/epoch", mod: P169 },
+  { path: "/sync/import", mod: P170 },
+  { path: "/sync/operations/:id", mod: P171 },
+  { path: "/sync", mod: P172 },
+  { path: "/sync/recovery", mod: P173 },
+  { path: "/sync/restore", mod: P174 },
+  { path: "/sync/review", mod: P175 },
+  { path: "/sync/storage", mod: P176 },
+  { path: "/sync/update", mod: P177 },
+  { path: "/welcome", mod: P178 },
 ];

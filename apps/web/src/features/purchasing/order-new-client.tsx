@@ -23,6 +23,8 @@ import { AppNav } from "@/features/home/app-nav";
 import { api } from "@/lib/api";
 import { useApp } from "@/lib/app-context";
 
+import { OrderPrintDoc, type SendableOrder, useOrderSend } from "./order-send";
+
 type State = "ready" | "validation_error" | "saving" | "success";
 
 interface ItemOpt {
@@ -74,10 +76,7 @@ interface Preview {
   supplier_known_items: number;
 }
 
-interface Order {
-  id: string;
-  number: string;
-  status: string;
+interface Order extends SendableOrder {
   status_label: string;
   send_error: string;
 }
@@ -103,6 +102,7 @@ export function OrderNewClient() {
   const [confirmed, setConfirmed] = useState(false);
   const [phase, setPhase] = useState<"idle" | "saving" | "sending">("idle");
   const [saved, setSaved] = useState<Order | null>(null);
+  const [shop, setShop] = useState("");
   const [attempted, setAttempted] = useState(false);
   const [denied, setDenied] = useState(false);
   const appRef = useRef(app);
@@ -193,41 +193,22 @@ export function OrderNewClient() {
       const { data, response } = await api().POST("/api/inventory/purchasing/orders", {
         body: { supplier_id: supplier, lines: lines(), confirmed } as never,
       });
-      const body = data as unknown as { order: Order } | undefined;
+      const body = data as unknown as { order: Order; shop_name: string } | undefined;
       if (!response.ok || !body) return;
-      setPhase("sending");
-      const s = await api().POST("/api/inventory/purchasing/orders/{order_id}/{action}", {
-        params: { path: { order_id: body.order.id, action: "send" } },
-        body: {} as never,
-      });
-      const sb = (s.data ?? (s.error as unknown as { extra?: { order?: Order } })?.extra) as
-        { order?: Order } | undefined;
-      setSaved(sb?.order ?? body.order);
+      // الحفظ وحده «محفوظ — لم يُرسل»: الإرسال الفعلي طباعةٌ أو مشاركة بعده (د-٦، 0005 §٣٠٢)
+      setShop(body.shop_name);
+      setSaved(body.order);
     } finally {
       setPhase("idle");
     }
   };
 
-  const resend = async () => {
-    if (!saved) return;
-    setPhase("sending");
-    try {
-      const s = await api().POST("/api/inventory/purchasing/orders/{order_id}/{action}", {
-        params: { path: { order_id: saved.id, action: "send" } },
-        body: {} as never,
-      });
-      const sb = (s.data ?? (s.error as unknown as { extra?: { order?: Order } })?.extra) as
-        { order?: Order } | undefined;
-      if (sb?.order) setSaved(sb.order);
-    } finally {
-      setPhase("idle");
-    }
-  };
+  const sender = useOrderSend(saved, shop, (o) => setSaved(o));
 
   const errors = preview?.errors ?? [];
   const errorAt = (i: number) => errors.find((e) => e.line === i);
   const state: State =
-    phase !== "idle"
+    phase !== "idle" || sender.busy
       ? "saving"
       : saved
         ? "success"
@@ -279,29 +260,53 @@ export function OrderNewClient() {
 
             {state === "success" && saved ? (
               <Notice
-                kind={saved.status === "unsent" ? "warning" : "success"}
+                kind={
+                  saved.status === "sent"
+                    ? "success"
+                    : saved.status === "unsent"
+                      ? "warning"
+                      : "info"
+                }
                 title={
-                  saved.status === "unsent"
-                    ? `حُفظ الأمر ${saved.number} ولم يُرسل`
-                    : `أُرسل الأمر ${saved.number}`
+                  saved.status === "sent"
+                    ? `أُرسل الأمر ${saved.number}`
+                    : `حُفظ الأمر ${saved.number} ولم يُرسل`
                 }
                 action={
                   saved.status === "unsent" ? (
-                    <Button pos onClick={() => void resend()}>
+                    <Button pos onClick={() => sender.resend()}>
                       أعد الإرسال
                     </Button>
-                  ) : (
+                  ) : saved.status === "sent" ? (
                     <Button pos onClick={() => router.push(`/purchasing/orders/${saved.id}`)}>
                       تابع الأمر
                     </Button>
-                  )
+                  ) : undefined
                 }
               >
                 <p className="acc-lead">
                   {saved.status === "unsent"
                     ? "الأمر محفوظ ومُعلَّم «لم يُرسل» مع زرّ إعادة."
-                    : "الأمر محفوظ ومُرسل. لم يتحرّك مخزون ولا ذمّة."}
+                    : saved.status === "sent"
+                      ? "الأمر محفوظ ومُرسل. لم يتحرّك مخزون ولا ذمّة."
+                      : "اطبعه أو شاركه عبر واتساب — يُعلَّم «مُرسل» بعدها."}
                 </p>
+                {saved.status === "open" ? (
+                  <div className="acc-actions">
+                    <Button pos onClick={() => sender.send("print")}>
+                      اطبع
+                    </Button>
+                    <Button variant="secondary" onClick={() => sender.send("whatsapp")}>
+                      شارك عبر واتساب
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      onClick={() => router.push(`/purchasing/orders/${saved.id}`)}
+                    >
+                      تابع الأمر
+                    </Button>
+                  </div>
+                ) : null}
                 <p className="acc-lead">
                   <strong>ما تغيّر</strong> · أمر مفتوح في «أوامر الشراء» ينتظر الاستلام.
                 </p>
@@ -311,6 +316,7 @@ export function OrderNewClient() {
                 </p>
               </Notice>
             ) : null}
+            {saved ? <OrderPrintDoc order={saved} shop={shop} /> : null}
 
             {state === "validation_error" ? (
               <Notice kind="warning" title="كمية بلا وحدة شراء">

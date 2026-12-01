@@ -44,6 +44,7 @@ const sales = (o: Record<string, unknown> = {}) => ({
     average_minor: "5728",
     reversed_minor: "5000",
     reversed_count: 1,
+    not_arrived_minor: "4000",
   },
   by_branch: [
     {
@@ -302,6 +303,10 @@ test.describe("REP-01", () => {
     await expect(page.getByTestId("sales-reversed")).toHaveText(
       "خارج الأرقام: 1 فواتير ألغاها مستند عكسي بقيمة 50.00.",
     );
+    // 0005 §٣٠٠: التحويل الذي «لم يصل» في «آجل»، معلَناً بمبلغه
+    await expect(page.getByTestId("sales-not-arrived")).toHaveText(
+      "يشمل «آجل» تحويلات لم تصل بقيمة 40.00.",
+    );
     // R-05: صفّ اليوم بعمود «تحويل» — نقد + تحويل + آجل − مرتجعات = الصافي
     const dayTable = page.getByRole("grid", { name: "المبيعات حسب اليوم" });
     await expect(dayTable.locator("thead th")).toHaveText([
@@ -458,6 +463,13 @@ test.describe("REP-01", () => {
       state: "permission_denied",
       texts: fromFrame("REP-01", "permission_denied", ["مدير الفرع يرى فرعه"]),
     });
+    // 0005 §٣٠١: نصّ الإطار لفرعٍ واحد لا يصدق على مديرة الفرعين
+    await expect(root).toContainText(
+      "يرى أرقام فروعه كاملةً فرعاً فرعاً، ولا يرى مجموعها ولا المقارنة بينها.",
+    );
+    await expect(root).not.toContainText(
+      "يرى أرقام فرعه كاملةً ولا يرى الفروع الأخرى ولا المقارنة بينها.",
+    );
   });
 });
 

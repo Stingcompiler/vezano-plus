@@ -3117,6 +3117,31 @@
         }
       }
     },
+    "/api/inventory/purchasing/documents": {
+      "post": {
+        "operationId": "inventory_purchasing_documents_create",
+        "description": "«مستند شراء مباشر» (I-15، 0005 §٣٠٤): مسوّدة بمورد بلا أمر ولا استلام.",
+        "tags": ["inventory"],
+        "responses": {
+          "201": {
+            "description": "No response body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostInventoryPurchasingDocumentsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No response body"
+          },
+          "403": {
+            "description": "No response body"
+          }
+        }
+      }
+    },
     "/api/inventory/purchasing/documents/{document_id}": {
       "get": {
         "operationId": "inventory_purchasing_documents_retrieve",
@@ -3190,8 +3215,8 @@
     },
     "/api/inventory/purchasing/documents/{document_id}/{action}": {
       "post": {
-        "operationId": "inventory_purchasing_documents_create",
-        "description": "approve · receipts (ربط باستلام قائم — د-١) · refer · return",
+        "operationId": "inventory_purchasing_documents_create_2",
+        "description": "approve · receipts (ربط باستلام قائم — د-١) · refer · return · add_line/remove_line (I-15)",
         "parameters": [
           {
             "in": "path",
@@ -22875,6 +22900,307 @@
         "required": ["state", "policy", "can_enable", "rows", "items_count"],
         "type": "object"
       },
+      "PostInventoryPurchasingDocumentsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "additionalProperties": false,
+            "properties": {
+              "approval": {
+                "additionalProperties": false,
+                "properties": {
+                  "can_approve": {
+                    "type": "boolean"
+                  },
+                  "limit_minor": {
+                    "type": "string"
+                  },
+                  "over_limit": {
+                    "type": "boolean"
+                  },
+                  "viewer_name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["viewer_name", "limit_minor", "over_limit", "can_approve"],
+                "type": "object"
+              },
+              "approved_at": {
+                "type": "string"
+              },
+              "approved_by_name": {
+                "type": "string"
+              },
+              "blockers": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "item_name": {
+                      "type": "string"
+                    },
+                    "line_id": {
+                      "type": "string"
+                    },
+                    "ordered_qty_milli": {
+                      "type": "string"
+                    },
+                    "received_qty_milli": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "receipt_id": {
+                      "type": "string"
+                    },
+                    "receipt_number": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["code", "title"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "branch_id": {
+                "type": "string"
+              },
+              "branch_name": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "created_by_name": {
+                "type": "string"
+              },
+              "diff_count": {
+                "type": "integer"
+              },
+              "due_at": {
+                "type": "string"
+              },
+              "due_days": {
+                "type": "integer"
+              },
+              "effects": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              },
+              "lines": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "base_qty_milli": {
+                      "type": "string"
+                    },
+                    "diff": {
+                      "type": "string"
+                    },
+                    "est_total_minor": {
+                      "type": "string"
+                    },
+                    "est_unit_price_minor": {
+                      "type": "string"
+                    },
+                    "excess_reason": {
+                      "type": "string"
+                    },
+                    "factor_milli": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "is_gift": {
+                      "type": "boolean"
+                    },
+                    "item_id": {
+                      "type": "string"
+                    },
+                    "item_name": {
+                      "type": "string"
+                    },
+                    "line_no": {
+                      "type": "integer"
+                    },
+                    "line_total_minor": {
+                      "type": "string"
+                    },
+                    "ordered_qty_milli": {
+                      "type": "string"
+                    },
+                    "received_qty_milli": {
+                      "type": "string"
+                    },
+                    "returned_qty_milli": {
+                      "type": "string"
+                    },
+                    "unit_code": {
+                      "type": "string"
+                    },
+                    "unit_name": {
+                      "type": "string"
+                    },
+                    "unit_price_minor": {
+                      "type": "string"
+                    },
+                    "removable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "item_id",
+                    "item_name",
+                    "unit_code",
+                    "unit_name",
+                    "factor_milli",
+                    "ordered_qty_milli",
+                    "received_qty_milli",
+                    "base_qty_milli",
+                    "unit_price_minor",
+                    "est_unit_price_minor",
+                    "line_total_minor",
+                    "est_total_minor",
+                    "excess_reason",
+                    "is_gift",
+                    "returned_qty_milli",
+                    "diff",
+                    "line_no",
+                    "removable"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "linked_receipts": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "occurred_at": {
+                      "type": "string"
+                    },
+                    "receipt_id": {
+                      "type": "string"
+                    },
+                    "receipt_number": {
+                      "type": "string"
+                    },
+                    "supplier_name": {
+                      "type": "string"
+                    },
+                    "user_name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "receipt_id",
+                    "receipt_number",
+                    "supplier_name",
+                    "user_name",
+                    "occurred_at"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "note": {
+                "type": "string"
+              },
+              "number": {
+                "type": "string"
+              },
+              "order_estimated_minor": {
+                "type": "string"
+              },
+              "order_id": {
+                "type": "string"
+              },
+              "order_number": {
+                "type": "string"
+              },
+              "receipt_candidates": {
+                "items": {},
+                "type": "array"
+              },
+              "receipt_number": {
+                "type": "string"
+              },
+              "referred_at": {
+                "type": "string"
+              },
+              "referred_to_name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "status_label": {
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": "string"
+              },
+              "supplier_invoice_number": {
+                "type": "string"
+              },
+              "supplier_name": {
+                "type": "string"
+              },
+              "total_minor": {
+                "type": "string"
+              },
+              "can_edit_lines": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "number",
+              "order_id",
+              "order_number",
+              "supplier_id",
+              "supplier_name",
+              "branch_id",
+              "branch_name",
+              "supplier_invoice_number",
+              "status",
+              "status_label",
+              "total_minor",
+              "order_estimated_minor",
+              "diff_count",
+              "due_days",
+              "due_at",
+              "note",
+              "lines",
+              "created_by_name",
+              "created_at",
+              "approved_by_name",
+              "approved_at",
+              "referred_to_name",
+              "referred_at",
+              "receipt_number",
+              "effects",
+              "linked_receipts",
+              "receipt_candidates",
+              "blockers",
+              "approval",
+              "can_edit_lines"
+            ],
+            "type": "object"
+          }
+        },
+        "required": ["document"],
+        "type": "object"
+      },
       "GetInventoryPurchasingDocumentsByDocumentIdResponse": {
         "additionalProperties": false,
         "properties": {
@@ -22992,7 +23318,6 @@
                     "type": "array"
                   }
                 },
-                "required": ["cost", "stock", "due_at", "branch_name", "payable_minor"],
                 "type": "object"
               },
               "id": {
@@ -23055,6 +23380,9 @@
                     },
                     "unit_price_minor": {
                       "type": "string"
+                    },
+                    "removable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -23075,7 +23403,8 @@
                     "is_gift",
                     "returned_qty_milli",
                     "diff",
-                    "line_no"
+                    "line_no",
+                    "removable"
                   ],
                   "type": "object"
                 },
@@ -23130,6 +23459,9 @@
               },
               "total_minor": {
                 "type": "string"
+              },
+              "can_edit_lines": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -23162,7 +23494,8 @@
               "linked_receipts",
               "receipt_candidates",
               "blockers",
-              "approval"
+              "approval",
+              "can_edit_lines"
             ],
             "type": "object"
           },
@@ -23384,6 +23717,12 @@
                     },
                     "title": {
                       "type": "string"
+                    },
+                    "receipt_id": {
+                      "type": "string"
+                    },
+                    "receipt_number": {
+                      "type": "string"
                     }
                   },
                   "required": ["code", "title"],
@@ -23477,6 +23816,9 @@
                     },
                     "unit_price_minor": {
                       "type": "string"
+                    },
+                    "removable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -23497,7 +23839,8 @@
                     "is_gift",
                     "returned_qty_milli",
                     "diff",
-                    "line_no"
+                    "line_no",
+                    "removable"
                   ],
                   "type": "object"
                 },
@@ -23579,6 +23922,9 @@
               },
               "total_minor": {
                 "type": "string"
+              },
+              "can_edit_lines": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -23611,7 +23957,8 @@
               "linked_receipts",
               "receipt_candidates",
               "blockers",
-              "approval"
+              "approval",
+              "can_edit_lines"
             ],
             "type": "object"
           }
@@ -23670,6 +24017,12 @@
                       "type": "string"
                     },
                     "title": {
+                      "type": "string"
+                    },
+                    "receipt_id": {
+                      "type": "string"
+                    },
+                    "receipt_number": {
                       "type": "string"
                     }
                   },
@@ -23821,6 +24174,9 @@
                     },
                     "unit_price_minor": {
                       "type": "string"
+                    },
+                    "removable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -23841,7 +24197,8 @@
                     "is_gift",
                     "returned_qty_milli",
                     "diff",
-                    "line_no"
+                    "line_no",
+                    "removable"
                   ],
                   "type": "object"
                 },
@@ -23923,6 +24280,9 @@
               },
               "total_minor": {
                 "type": "string"
+              },
+              "can_edit_lines": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -23955,7 +24315,8 @@
               "linked_receipts",
               "receipt_candidates",
               "blockers",
-              "approval"
+              "approval",
+              "can_edit_lines"
             ],
             "type": "object"
           }
@@ -24495,9 +24856,12 @@
               "lines"
             ],
             "type": "object"
+          },
+          "shop_name": {
+            "type": "string"
           }
         },
-        "required": ["order"],
+        "required": ["order", "shop_name"],
         "type": "object"
       },
       "GetInventoryPurchasingOrdersByOrderIdResponse": {
@@ -24580,8 +24944,6 @@
                     "factor_milli",
                     "qty_milli",
                     "base_qty_milli",
-                    "est_unit_price_minor",
-                    "est_total_minor",
                     "received_base_qty_milli",
                     "line_no"
                   ],
@@ -24646,9 +25008,18 @@
               "lines"
             ],
             "type": "object"
+          },
+          "can_manage": {
+            "type": "boolean"
+          },
+          "ask_name": {
+            "type": "string"
+          },
+          "shop_name": {
+            "type": "string"
           }
         },
-        "required": ["order"],
+        "required": ["ask_name", "can_manage", "order", "shop_name"],
         "type": "object"
       },
       "PostInventoryPurchasingOrdersByOrderIdByActionResponse": {
@@ -24854,6 +25225,12 @@
                     },
                     "title": {
                       "type": "string"
+                    },
+                    "ordered_qty_milli": {
+                      "type": "string"
+                    },
+                    "received_qty_milli": {
+                      "type": "string"
                     }
                   },
                   "required": ["code", "title"],
@@ -25002,6 +25379,9 @@
                     },
                     "unit_price_minor": {
                       "type": "string"
+                    },
+                    "removable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -25022,7 +25402,8 @@
                     "is_gift",
                     "returned_qty_milli",
                     "diff",
-                    "line_no"
+                    "line_no",
+                    "removable"
                   ],
                   "type": "object"
                 },
@@ -25104,6 +25485,9 @@
               },
               "total_minor": {
                 "type": "string"
+              },
+              "can_edit_lines": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -25136,7 +25520,8 @@
               "linked_receipts",
               "receipt_candidates",
               "blockers",
-              "approval"
+              "approval",
+              "can_edit_lines"
             ],
             "type": "object"
           }
@@ -25917,6 +26302,18 @@
                     },
                     "title": {
                       "type": "string"
+                    },
+                    "ordered_qty_milli": {
+                      "type": "string"
+                    },
+                    "received_qty_milli": {
+                      "type": "string"
+                    },
+                    "receipt_id": {
+                      "type": "string"
+                    },
+                    "receipt_number": {
+                      "type": "string"
                     }
                   },
                   "required": ["code", "title"],
@@ -26010,6 +26407,9 @@
                     },
                     "unit_price_minor": {
                       "type": "string"
+                    },
+                    "removable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -26030,7 +26430,8 @@
                     "is_gift",
                     "returned_qty_milli",
                     "diff",
-                    "line_no"
+                    "line_no",
+                    "removable"
                   ],
                   "type": "object"
                 },
@@ -26112,6 +26513,9 @@
               },
               "total_minor": {
                 "type": "string"
+              },
+              "can_edit_lines": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -26144,7 +26548,8 @@
               "linked_receipts",
               "receipt_candidates",
               "blockers",
-              "approval"
+              "approval",
+              "can_edit_lines"
             ],
             "type": "object"
           }
@@ -61898,6 +62303,9 @@
               "bank_minor": {
                 "type": "string"
               },
+              "not_arrived_minor": {
+                "type": "string"
+              },
               "cash_minor": {
                 "type": "string"
               },
@@ -61941,6 +62349,7 @@
               "cash_minor",
               "credit_minor",
               "bank_minor",
+              "not_arrived_minor",
               "average_minor",
               "gross_minor",
               "discount_minor",
@@ -62352,6 +62761,9 @@
           "bank_not_arrived_minor": {
             "type": "string"
           },
+          "uncollected_minor": {
+            "type": "string"
+          },
           "bank_reference": {
             "type": "string"
           },
@@ -62647,6 +63059,7 @@
           "cash_minor",
           "bank_minor",
           "bank_not_arrived_minor",
+          "uncollected_minor",
           "credit_minor",
           "business_date",
           "occurred_at",
@@ -63029,6 +63442,9 @@
               "bank_not_arrived_minor": {
                 "type": "string"
               },
+              "uncollected_minor": {
+                "type": "string"
+              },
               "bank_reference": {
                 "type": "string"
               },
@@ -63290,6 +63706,7 @@
               "cash_minor",
               "bank_minor",
               "bank_not_arrived_minor",
+              "uncollected_minor",
               "credit_minor",
               "business_date",
               "occurred_at",

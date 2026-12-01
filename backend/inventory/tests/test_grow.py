@@ -70,7 +70,12 @@ def test_replenish_suppliers_and_promotion(ctx: dict[str, Any]) -> None:  # noqa
     )
     assert r.status_code == 201, r.content
     order_id = r.json()["order"]["id"]
-    assert _post(c, h, f"/api/inventory/purchasing/orders/{order_id}/send", {}).status_code == 200
+    assert (
+        _post(
+            c, h, f"/api/inventory/purchasing/orders/{order_id}/send", {"channel": "print"}
+        ).status_code
+        == 200
+    )
     d = _post(c, h, f"/api/inventory/purchasing/orders/{order_id}/document", {}).json()["document"]
     r = _post(
         c,

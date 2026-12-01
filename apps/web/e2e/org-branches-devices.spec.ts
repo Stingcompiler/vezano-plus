@@ -315,11 +315,12 @@ test.describe("ORG-04", () => {
         "هاتف المالك",
         "كل الفروع",
         "عثمان",
-        "عرض ومتابعة فقط — لا بيع من هذا الجهاز",
       ]),
     });
     const root = page.locator('[data-screen="ORG-04"]');
     await expect(root).toContainText("الأجهزة — 4 من حدّ الباقة 6");
+    // 0005 §٣٠١: الجهاز بلا بائع لا يمنع البيع — يُوسم للمالك (§٢٩٧)
+    await expect(root).toContainText("عرض ومتابعة فقط — البيع منه يُسجَّل ويُوسم لمراجعتك");
     await expect(root).toContainText(/قبل [0-9]+ ثانية/);
     await expect(root).toContainText("قبل 3 ساعات");
     await expect(root).toContainText("قبل 5 أيام");

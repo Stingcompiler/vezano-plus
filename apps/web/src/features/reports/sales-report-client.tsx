@@ -53,6 +53,8 @@ interface Payload {
     average_minor: string;
     reversed_minor?: string;
     reversed_count?: number;
+    /** منها في «آجل» تحويلات وُسمت «لم يصل» (0005 §٣٠٠) — غائب في ردٍّ محفوظ قبلها. */
+    not_arrived_minor?: string;
   };
   by_branch: {
     id: string;
@@ -408,7 +410,10 @@ export function SalesReportClient() {
             {state === "permission_denied" ? (
               <Notice kind="locked" title="مدير الفرع يرى فرعه">
                 <p className="acc-lead">
-                  يرى أرقام فرعه كاملةً ولا يرى الفروع الأخرى ولا المقارنة بينها.
+                  {/* مديرة الفرعين تتنقّل بينهما (R-11) — نصّ الإطار لفرعٍ واحد لا يصدق عليها (0005 §٣٠١) */}
+                  {branchChips.length > 1
+                    ? "يرى أرقام فروعه كاملةً فرعاً فرعاً، ولا يرى مجموعها ولا المقارنة بينها."
+                    : "يرى أرقام فرعه كاملةً ولا يرى الفروع الأخرى ولا المقارنة بينها."}
                 </p>
                 <p className="acc-lead">
                   {denied === "role"
@@ -638,6 +643,15 @@ export function SalesReportClient() {
                     فواتير ألغاها مستند عكسي بقيمة{" "}
                     <span className="sting-mono">
                       {formatMinor(p.totals.reversed_minor ?? "0")}
+                    </span>
+                    .
+                  </p>
+                ) : null}
+                {BigInt(p.totals.not_arrived_minor ?? "0") > 0n ? (
+                  <p className="acc-choice__note" data-testid="sales-not-arrived">
+                    يشمل «آجل» تحويلات لم تصل بقيمة{" "}
+                    <span className="sting-mono">
+                      {formatMinor(p.totals.not_arrived_minor ?? "0")}
                     </span>
                     .
                   </p>

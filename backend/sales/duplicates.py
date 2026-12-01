@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from core.models import User
@@ -146,7 +147,14 @@ def sale_detail(sale: Sale) -> dict[str, Any]:
     row["bank_reference"] = bank.reference if bank else ""
     row["bank_state"] = payment_payload(bank)["bank_state"] if bank else ""
     # ما لم يصل من التحويل يُردّ خصماً لا مالاً — الجهاز يحسب وجهة المرتجع منه كما الخادم (0005 §٢٩٩)
-    row["bank_not_arrived_minor"] = str(bank_not_arrived_minor(sale))
+    lost = bank_not_arrived_minor(sale)
+    row["bank_not_arrived_minor"] = str(lost)
+    # «غير محصَّل» لفاتورة بلا عميل: ما لم يصل ناقص ما خُصم منه بالمرتجعات (0005 §٢٩٩/§٣٠٠). فاتورة
+    # العميل المسمّى: ما لم يصل صار ذمّته، وسداده على الطرف لا على الفاتورة — فلا رقم هنا
+    deducted = 0
+    if sale.party_id is None and lost:
+        deducted = int(sale.returns.aggregate(c=Sum("credit_minor"))["c"] or 0)
+    row["uncollected_minor"] = str(max(0, lost - deducted) if sale.party_id is None else 0)
     rev = sale.reversals.first()
     row["reversal"] = reversal_payload(rev) if rev else None
     # المرتجعات على الفاتورة: لكل سطر ما رُدّ سابقاً (السقف التراكمي — ACC-11) والمستندات

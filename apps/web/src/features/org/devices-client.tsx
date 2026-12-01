@@ -58,7 +58,7 @@ const CONN_LABEL: Record<DeviceRow["connectivity"], string> = {
 
 /** «غير مرفوع»: عدد ما لم يُرفع بعد ومعناه — لا وصف «متصل» كاذب. */
 function unsynced(d: DeviceRow): string {
-  if (!d.sells) return "عرض ومتابعة فقط — لا بيع من هذا الجهاز";
+  if (!d.sells) return "عرض ومتابعة فقط — البيع منه يُسجَّل ويُوسم لمراجعتك";
   if (d.pending === 0 && d.connectivity === "connected") return "يرفع فوراً";
   if (d.connectivity === "stale" && d.pending > 0)
     return `السحب قبل الرفع يفقد ${d.pending} عملية.`;

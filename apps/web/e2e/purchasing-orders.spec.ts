@@ -55,7 +55,7 @@ const ORDERS = [
     number: "119",
     supplier_name: "مخابز السنابل",
     status: "open",
-    status_label: "مفتوحة",
+    status_label: "محفوظ — لم يُرسل",
     status_hint: "توريد يومي — يُستلم صباحاً بلا تأكيد مسبق.",
     items_summary: "خبز ومعجنات",
     lines_count: 3,
@@ -181,6 +181,36 @@ const preview = (
     supplier_known_items: 3,
   };
 };
+
+/** الأمر كما يردّه الحفظ: «محفوظ — لم يُرسل» بسطوره (0005 §٣٠٢). */
+const savedOrder = (number: string, o: Record<string, unknown> = {}) => ({
+  id: "o9",
+  number,
+  supplier_name: "مؤسسة الرياض للمواد الغذائية",
+  status: "open",
+  status_label: "محفوظ — لم يُرسل",
+  send_error: "",
+  note: "",
+  created_at: daysAgo(0),
+  lines: [{ id: "l1", item_name: "سكر ناعم", unit_name: "كرتون", qty_milli: "10000" }],
+  ...o,
+});
+
+/** الطباعة والمشاركة على الجهاز: تُعدّ ولا تفتح حواراً ولا نافذة. */
+async function stubSend(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __prints: number; __opened: string[] };
+    w.__prints = 0;
+    w.__opened = [];
+    window.print = () => {
+      w.__prints += 1;
+    };
+    window.open = (url?: string | URL) => {
+      w.__opened.push(String(url));
+      return null;
+    };
+  });
+}
 
 async function login(page: Page, next: string) {
   await page.route("**/api/auth/account/login", (route) =>
@@ -322,6 +352,8 @@ test.describe("PUR-02", () => {
       };
     });
     let posted: Record<string, unknown> | null = null;
+    let sent: Record<string, unknown> | null = null;
+    await stubSend(page);
     await page.route("**/api/catalog/items?**", (route) =>
       route.fulfill(json(200, { items: ITEMS, total: 3, all_total: 3, groups: [], offset: 0 })),
     );
@@ -336,28 +368,17 @@ test.describe("PUR-02", () => {
       };
       return route.fulfill(json(200, preview(b.supplier_id, b.lines, b.confirmed)));
     });
-    await page.route("**/api/inventory/purchasing/orders/o9/send", async (route) => {
-      if (!released) await held;
+    await page.route("**/api/inventory/purchasing/orders/o9/send", (route) => {
+      sent = route.request().postDataJSON() as Record<string, unknown>;
       return route.fulfill(
-        json(200, {
-          order: { id: "o9", number: "122", status: "sent", status_label: "مُرسل", send_error: "" },
-        }),
+        json(200, { order: savedOrder("122", { status: "sent", status_label: "مُرسل" }) }),
       );
     });
-    await page.route(/\/api\/inventory\/purchasing\/orders(\?.*)?$/, (route) => {
+    await page.route(/\/api\/inventory\/purchasing\/orders(\?.*)?$/, async (route) => {
       if (route.request().method() === "POST") {
         posted = route.request().postDataJSON() as Record<string, unknown>;
-        return route.fulfill(
-          json(201, {
-            order: {
-              id: "o9",
-              number: "122",
-              status: "open",
-              status_label: "مفتوحة",
-              send_error: "",
-            },
-          }),
-        );
+        if (!released) await held;
+        return route.fulfill(json(201, { order: savedOrder("122"), shop_name: "الواحة" }));
       }
       return route.fulfill(json(200, list()));
     });
@@ -431,6 +452,16 @@ test.describe("PUR-02", () => {
     });
     await expect.poll(() => posted).not.toBeNull();
     release();
+    // الحفظ وحده «محفوظ — لم يُرسل»: لا إرسال قبل الطباعة أو المشاركة (د-٦، 0005 §٣٠٢)
+    await expect(root).toHaveAttribute("data-state", "success");
+    await expect(root).toContainText("حُفظ الأمر 122 ولم يُرسل");
+    await expect(root).toContainText("اطبعه أو شاركه عبر واتساب — يُعلَّم «مُرسل» بعدها.");
+    expect(sent).toBeNull();
+    await page.getByRole("button", { name: "اطبع", exact: true }).click();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __prints: number }).__prints))
+      .toBe(1);
+    await expect.poll(() => sent).toEqual({ channel: "print" });
     await expectFrame(page, info, {
       screenId: "PUR-02",
       state: "success",
@@ -481,6 +512,8 @@ test.describe("PUR-02", () => {
     page,
   }) => {
     let sends = 0;
+    const channels: unknown[] = [];
+    await stubSend(page);
     await page.route("**/api/catalog/items", (route) =>
       route.fulfill(json(200, { items: ITEMS, total: 3, all_total: 3, groups: [], offset: 0 })),
     );
@@ -494,47 +527,28 @@ test.describe("PUR-02", () => {
     });
     await page.route("**/api/inventory/purchasing/orders/o9/send", (route) => {
       sends += 1;
+      channels.push((route.request().postDataJSON() as { channel: string }).channel);
       return sends === 1
         ? route.fulfill(
             json(400, {
               detail: "send_failed",
               field: "",
               extra: {
-                order: {
-                  id: "o9",
-                  number: "123",
+                order: savedOrder("123", {
                   status: "unsent",
                   status_label: "لم يُرسل",
                   send_error: "supplier_channel_failed",
-                },
+                }),
               },
             }),
           )
         : route.fulfill(
-            json(200, {
-              order: {
-                id: "o9",
-                number: "123",
-                status: "sent",
-                status_label: "مُرسل",
-                send_error: "",
-              },
-            }),
+            json(200, { order: savedOrder("123", { status: "sent", status_label: "مُرسل" }) }),
           );
     });
     await page.route(/\/api\/inventory\/purchasing\/orders(\?.*)?$/, (route) =>
       route.request().method() === "POST"
-        ? route.fulfill(
-            json(201, {
-              order: {
-                id: "o9",
-                number: "123",
-                status: "open",
-                status_label: "مفتوحة",
-                send_error: "",
-              },
-            }),
-          )
+        ? route.fulfill(json(201, { order: savedOrder("123"), shop_name: "الواحة" }))
         : route.fulfill(json(200, list())),
     );
     await login(page, "/purchasing/orders/new");
@@ -553,8 +567,19 @@ test.describe("PUR-02", () => {
     await page.getByRole("button", { name: "حفظ وإرسال" }).click();
     await expect(root).toHaveAttribute("data-state", "success");
     await expect(root).toContainText("حُفظ الأمر 123 ولم يُرسل");
+    expect(sends).toBe(0);
+    // المشاركة عبر واتساب: نصّ الأمر بلا أسعار، ثم يُعلَم الخادم — فشل التعليم «لم يُرسل» مع إعادة
+    await page.getByRole("button", { name: "شارك عبر واتساب" }).click();
+    await expect(root).toContainText("الأمر محفوظ ومُعلَّم «لم يُرسل» مع زرّ إعادة.");
+    const opened = await page.evaluate(
+      () => (window as unknown as { __opened: string[] }).__opened,
+    );
+    expect(decodeURIComponent(opened[0] ?? "")).toContain(
+      "أمر شراء 123 — الواحة\nالمورد: مؤسسة الرياض للمواد الغذائية\n- سكر ناعم: 10 كرتون",
+    );
     await page.getByRole("button", { name: "أعد الإرسال" }).click();
     await expect(root).toContainText("أُرسل الأمر 123");
     expect(sends).toBe(2);
+    expect(channels).toEqual(["whatsapp", "whatsapp"]);
   });
 });

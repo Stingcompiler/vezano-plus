@@ -5,6 +5,7 @@ from inventory.purchasing_views import (
     CostMarginView,
     PurchaseDocumentActionView,
     PurchaseDocumentDetailView,
+    PurchaseDocumentsView,
     PurchaseOrderActionView,
     PurchaseOrderDetailView,
     PurchaseOrderDocumentView,
@@ -113,6 +114,11 @@ urlpatterns = [
     # PUR-05 (T2.15)
     path("inventory/purchasing/cost-margin", CostMarginView.as_view(), name="purchase-cost-margin"),
     # PUR-03/04 (T2.14)
+    path(
+        "inventory/purchasing/documents",
+        PurchaseDocumentsView.as_view(),
+        name="purchase-documents",
+    ),
     path(
         "inventory/purchasing/documents/<uuid:document_id>",
         PurchaseDocumentDetailView.as_view(),

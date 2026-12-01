@@ -92,12 +92,12 @@ const itemsWord = (n: number) =>
 /**
  * PUR-01 — أوامر الشراء الداخلية (32-D24): الأمر وعدٌ لا التزام — لا يحرّك مخزوناً ولا مالاً؛ «القيمة
  * التقديرية» موسومة؛ الملغى يبقى في السجل بسببه؛ أمين المخزن يرى ولا يُنشئ وعمود القيمة محجوب عنه.
- * القائمة خادمية: آخر نسخة محفوظة تُعرض «قديمة» عند انقطاع الشبكة. `selectedId` = تفاصيل أمر فوق القائمة.
+ * القائمة خادمية: آخر نسخة محفوظة تُعرض «قديمة» عند انقطاع الشبكة. الصفّ يفتح تفاصيل الأمر (PUR-06).
  */
-export function OrdersScreen({ selectedId }: { selectedId?: string | undefined }) {
+export function OrdersScreen() {
   const router = useRouter();
   const { api } = useSession();
-  const [scope, setScope] = useState<"open" | "all">(selectedId ? "all" : "open");
+  const [scope, setScope] = useState<"open" | "all">("open");
   const [supplier, setSupplier] = useState("");
   const { data, source, denied, slow } = useServerView<OrdersPayload>(
     `orders.${scope}.${supplier}`,
@@ -123,23 +123,17 @@ export function OrdersScreen({ selectedId }: { selectedId?: string | undefined }
               : orders.length === 0
                 ? "empty"
                 : "ready";
-  const selected = selectedId ? orders.find((o) => o.id === selectedId) : undefined;
   const createReason =
     data && !data.can_create
       ? `${tx(T, "الإنشاء للمالك والمحاسب — اطلب من")} ${data.ask_name || tx(T, "المالك")}`
       : undefined;
-  const openDocument = (o: OrderRow) =>
-    router.push({ pathname: "/purchasing/orders/[id]/document", params: { id: o.id } });
 
   const renderRow = (o: OrderRow, i: number, list: OrderRow[]) => (
     <PRow
       key={o.id}
       last={i === list.length - 1}
-      onPress={() =>
-        data?.can_create && o.status !== "cancelled"
-          ? openDocument(o)
-          : router.push({ pathname: "/purchasing/orders/[id]", params: { id: o.id } })
-      }
+      // تفاصيل الأمر لا مستند شراء — المستند زرّ صريح هناك (I-01/I-16، 0005 §٣٠٢)
+      onPress={() => router.push({ pathname: "/purchasing/orders/[id]", params: { id: o.id } })}
       trailing={
         <View style={{ alignItems: "flex-end", gap: 2 }}>
           {!hideValue ? (
@@ -203,6 +197,16 @@ export function OrdersScreen({ selectedId }: { selectedId?: string | undefined }
           onPress={() => router.push("/purchasing/orders/new")}
           disabledReason={createReason}
         />
+        {/* فاتورة بائع جملة بلا أمر (I-15، د-٧ — 0005 §٣٠٤) */}
+        {data?.can_create ? (
+          <View style={{ marginTop: SPACE["2"] }}>
+            <Button
+              label={tx(T, "مستند شراء مباشر")}
+              variant="secondary"
+              onPress={() => router.push("/purchasing/documents/new")}
+            />
+          </View>
+        ) : null}
       </View>
 
       {state === "loading" ? (
@@ -271,21 +275,6 @@ export function OrdersScreen({ selectedId }: { selectedId?: string | undefined }
             </Lead>
           ) : null}
         </Notice>
-      ) : null}
-
-      {selected ? (
-        <GroupedList title={tx(T, "الأمر والمورد")}>
-          {renderRow(selected, 0, [selected])}
-          {data?.can_create && selected.status !== "cancelled" ? (
-            <View style={{ padding: SPACE["4"] }}>
-              <Button
-                label={tx("PUR-03", "مستند شراء")}
-                variant="secondary"
-                onPress={() => openDocument(selected)}
-              />
-            </View>
-          ) : null}
-        </GroupedList>
       ) : null}
 
       {data && orders.length > 0 ? (
