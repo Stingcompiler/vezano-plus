@@ -47,6 +47,8 @@ export interface SalesPayload {
     average_minor: string;
     reversed_minor?: string;
     reversed_count?: number;
+    /** منها في «آجل» تحويلات وُسمت «لم يصل» (0005 §٣٠٠) — غائب في ردٍّ محفوظ قبلها. */
+    not_arrived_minor?: string;
   };
   by_branch: {
     id: string;
@@ -308,7 +310,9 @@ export function SalesReport() {
       {showDenied ? (
         <StateView state="permission_denied" title={tx(T, "مدير الفرع يرى فرعه")}>
           <AppText variant="secondary">
-            {tx(T, "يرى أرقام فرعه كاملةً ولا يرى الفروع الأخرى ولا المقارنة بينها.")}
+            {branchChips.length > 1
+              ? tx(T, "يرى أرقام فروعه كاملةً فرعاً فرعاً، ولا يرى مجموعها ولا المقارنة بينها.")
+              : tx(T, "يرى أرقام فرعه كاملةً ولا يرى الفروع الأخرى ولا المقارنة بينها.")}
           </AppText>
           <AppText variant="secondary">
             {denied
@@ -528,6 +532,12 @@ export function SalesReport() {
               {tx(T, "خارج الأرقام:")} <N>{p.totals.reversed_count}</N>{" "}
               {tx(T, "فواتير ألغاها مستند عكسي بقيمة")}{" "}
               <N>{formatMinorShort(p.totals.reversed_minor ?? "0")}</N>.
+            </AppText>
+          ) : null}
+          {BigInt(p.totals.not_arrived_minor ?? "0") > 0n ? (
+            <AppText variant="note" muted style={{ marginBottom: SPACE["3"] }}>
+              {tx(T, "يشمل «آجل» تحويلات لم تصل بقيمة")}{" "}
+              <N>{formatMinorShort(p.totals.not_arrived_minor ?? "0")}</N>.
             </AppText>
           ) : null}
 

@@ -17909,6 +17909,7 @@ export interface components {
             totals: {
                 average_minor: string;
                 bank_minor: string;
+                not_arrived_minor: string;
                 cash_minor: string;
                 credit_minor: string;
                 discount_minor: string;
@@ -18019,6 +18020,7 @@ export interface components {
         GetSalesBySaleIdResponse: {
             bank_minor: string;
             bank_not_arrived_minor: string;
+            uncollected_minor: string;
             bank_reference: string;
             bank_state: string;
             branch_id: string;
@@ -18187,6 +18189,7 @@ export interface components {
             second: {
                 bank_minor: string;
                 bank_not_arrived_minor: string;
+                uncollected_minor: string;
                 bank_reference: string;
                 bank_state: string;
                 branch_id: string;

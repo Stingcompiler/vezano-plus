@@ -37,6 +37,8 @@ interface Detail {
   readonly bankReference?: string;
   readonly lostReason?: string;
   readonly discountReason?: string;
+  /** فاتورة بلا عميل: تحويلها الذي «لم يصل» ناقص ما خُصم منه بالمرتجعات (0005 §٣٠٠). */
+  readonly uncollected?: string;
 }
 
 interface ServerExtra {
@@ -44,6 +46,7 @@ interface ServerExtra {
   readonly bank_state?: BankState;
   readonly bank_reference?: string;
   readonly discount_reason?: string;
+  readonly uncollected_minor?: string;
   readonly payments?: readonly { readonly method: string; readonly not_arrived_reason?: string }[];
 }
 
@@ -51,6 +54,7 @@ const extra = (b: ServerExtra) => ({
   bankState: b.bank_state ?? "",
   bankReference: b.bank_reference ?? "",
   discountReason: b.discount_reason ?? "",
+  uncollected: b.uncollected_minor ?? "0",
   lostReason: b.payments?.find((p) => p.method === "bank")?.not_arrived_reason ?? "",
 });
 
@@ -194,6 +198,12 @@ export default function InvoiceDetail() {
                 : undefined
             }
             trailing={<M>{detail.bankReference || s.bank_reference || "—"}</M>}
+          />
+        ) : null}
+        {BigInt(detail.uncollected || "0") > 0n ? (
+          <ListRow
+            title={tx(T, "غير محصَّل")}
+            trailing={<M>{formatMinorShort(detail.uncollected ?? "0")}</M>}
           />
         ) : null}
         {detail.source === "local" && localDateSuspect(s) ? (
