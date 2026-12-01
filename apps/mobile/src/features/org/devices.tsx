@@ -47,7 +47,7 @@ const CONN_LABEL = {
 
 /** «غير مرفوع»: عدد ما لم يُرفع بعد ومعناه — لا وصف «متصل» كاذب. */
 function Unsynced({ d }: { d: DeviceRow }) {
-  if (!d.sells) return <>{tx(T, "عرض ومتابعة فقط — لا بيع من هذا الجهاز")}</>;
+  if (!d.sells) return <>{tx(T, "عرض ومتابعة فقط — البيع منه يُسجَّل ويُوسم لمراجعتك")}</>;
   if (d.pending === 0 && d.connectivity === "connected") return <>{tx(T, "يرفع فوراً")}</>;
   if (d.connectivity === "stale" && d.pending > 0)
     return (
