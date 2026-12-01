@@ -6,6 +6,7 @@ import { useRouter } from "expo-router";
 import { Fragment, type ReactNode, useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 
+import { SelectField } from "@/components/catalog/select-field";
 import {
   Block,
   Head,
@@ -41,6 +42,16 @@ export interface DocLine {
   is_gift: boolean;
   returned_qty_milli: string;
   diff: "" | "qty" | "price";
+  /** سطر يدوي بلا أمر ولا استلام (I-15) — يُزال من المسوّدة */
+  removable: boolean;
+}
+
+interface ItemOpt {
+  id: string;
+  name: string;
+  base_unit_code: string;
+  base_unit_name: string;
+  units: { code: string; name: string }[];
 }
 
 interface Blocker {
@@ -48,7 +59,8 @@ interface Blocker {
     | "invoice_number_required"
     | "excess_reason_required"
     | "price_required"
-    | "receipt_link_required";
+    | "receipt_link_required"
+    | "lines_required";
   line_id?: string;
   item_name?: string;
   received_qty_milli?: string;
@@ -95,6 +107,8 @@ export interface Doc {
   linked_receipts: ReceiptBrief[];
   receipt_candidates: ReceiptBrief[];
   blockers: Blocker[];
+  /** المسوّدة غير المربوطة باستلام تقبل سطراً يدوياً (I-15، 0005 §٣٠٤) */
+  can_edit_lines: boolean;
   approval: { viewer_name: string; limit_minor: string; over_limit: boolean; can_approve: boolean };
 }
 
@@ -148,6 +162,9 @@ export function DocumentScreen({
   const [edits, setEdits] = useState<Edits>({});
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [items, setItems] = useState<ItemOpt[]>([]);
+  const [add, setAdd] = useState({ item: "", unit: "", qty: "", price: "" });
+  const [addError, setAddError] = useState("");
   const [netFail, setNetFail] = useState(false);
 
   const docId = doc?.id;
@@ -164,6 +181,16 @@ export function DocumentScreen({
     },
     [setData],
   );
+
+  const editable = doc?.can_edit_lines ?? false;
+  useEffect(() => {
+    if (!editable) return;
+    void (async () => {
+      const { data: d } = await api.GET("/api/catalog/items", { params: { query: {} } });
+      const body = d as unknown as { items: ItemOpt[] } | undefined;
+      if (body) setItems(body.items);
+    })().catch(() => undefined);
+  }, [api, editable]);
 
   const lineBody = () =>
     (doc?.lines ?? []).map((l) => {
@@ -194,14 +221,25 @@ export function DocumentScreen({
     return null;
   };
 
-  const act = async (action: "approve" | "refer" | "receipts", payload: object = {}) => {
-    if (!doc) return;
-    const { data: d, response } = await api.POST(
-      "/api/inventory/purchasing/documents/{document_id}/{action}",
-      { params: { path: { document_id: doc.id, action } }, body: payload as never },
-    );
+  const act = async (
+    action: "approve" | "refer" | "receipts" | "add_line" | "remove_line",
+    payload: object = {},
+  ): Promise<string | null> => {
+    if (!doc) return null;
+    const {
+      data: d,
+      error,
+      response,
+    } = await api.POST("/api/inventory/purchasing/documents/{document_id}/{action}", {
+      params: { path: { document_id: doc.id, action } },
+      body: payload as never,
+    });
     const body = d as unknown as DocBody | undefined;
-    if (response.ok && body) applyDoc(body.document);
+    if (response.ok && body) {
+      applyDoc(body.document);
+      return null;
+    }
+    return (error as unknown as { detail?: string } | undefined)?.detail ?? "error";
   };
 
   const run = async (fn: () => Promise<void>) => {
@@ -234,6 +272,34 @@ export function DocumentScreen({
     run(async () => {
       await save();
       await act("receipts", { [kind]: [receiptId] });
+    });
+  /** سطر يدوي (I-15، نظير الويب): يُحفظ ما كُتب أولاً، ثم يُضاف الصنف بكميته وسعره. */
+  const addLine = () =>
+    run(async () => {
+      setAddError("");
+      await save();
+      const code = await act("add_line", {
+        item_id: add.item,
+        unit_code: add.unit,
+        qty_milli: String(toMilli(add.qty)),
+        unit_price_minor: String(toMinor(add.price)),
+      });
+      if (code === null) setAdd({ item: "", unit: "", qty: "", price: "" });
+      else
+        setAddError(
+          code === "line_exists"
+            ? tx(T, "الصنف في المستند — عدّل كميته.")
+            : code === "unit_required" || code === "unit_unknown"
+              ? tx(T, "اختر الوحدة")
+              : code === "qty_required"
+                ? tx(T, "الكمية مطلوبة")
+                : tx(T, "تعذّر الحفظ. أعد المحاولة."),
+        );
+    });
+  const removeLine = (lineId: string) =>
+    run(async () => {
+      await save();
+      await act("remove_line", { line_id: lineId });
     });
   const saveDraft = () =>
     run(async () => {
@@ -451,6 +517,11 @@ export function DocumentScreen({
                   {tx(T, "مطلوبة يحتاج سطراً: هديّة، أم خطأ المورد، أم تعديل متّفق عليه هاتفياً.")}
                 </Lead>
               ))}
+            {doc.blockers.some((b) => b.code === "lines_required") ? (
+              <Lead>
+                <Strong>{tx(T, "الأصناف")}</Strong> {tx(T, "· أضف صنفاً واحداً على الأقل")}
+              </Lead>
+            ) : null}
             {doc.blockers
               .filter((b) => b.code === "price_required")
               .map((b) => (
@@ -591,9 +662,13 @@ export function DocumentScreen({
                           onChangeText={(v) => setEdit({ qty: v })}
                         />
                       )}
-                      <Note>
-                        {l.unit_name} {tx(T, "· المطلوب")} <M>{qty(l.ordered_qty_milli)}</M>
-                      </Note>
+                      {l.removable ? (
+                        <Note>{l.unit_name}</Note>
+                      ) : (
+                        <Note>
+                          {l.unit_name} {tx(T, "· المطلوب")} <M>{qty(l.ordered_qty_milli)}</M>
+                        </Note>
+                      )}
                       {l.diff === "qty" || ex ? (
                         <TextField
                           label={`${tx(T, "سبب الزيادة —")} ${l.item_name}`}
@@ -640,9 +715,75 @@ export function DocumentScreen({
                   <AppText variant="secondary">
                     {tx(T, "الإجمالي")} <M>{formatMinor(l.line_total_minor)}</M>
                   </AppText>
+                  {editable && l.removable ? (
+                    <Button
+                      label={tx(T, "أزل")}
+                      variant="quiet"
+                      disabledReason={busy ? tx(T, "جارٍ الحفظ") : offlineReason}
+                      onPress={() => void removeLine(l.id)}
+                    />
+                  ) : null}
                 </Block>
               );
             })}
+            {editable ? (
+              <Block>
+                {doc.lines.length === 0 ? (
+                  <Lead>{tx(T, "أضف الأصناف كما في فاتورة المورد.")}</Lead>
+                ) : null}
+                <SelectField
+                  label={tx(T, "الصنف")}
+                  value={add.item}
+                  onChange={(v) => setAdd({ ...add, item: v, unit: "" })}
+                  options={items.map((i) => ({ value: i.id, label: i.name }))}
+                />
+                <SelectField
+                  label={tx(T, "وحدة الشراء")}
+                  value={add.unit}
+                  onChange={(v) => setAdd({ ...add, unit: v })}
+                  options={(() => {
+                    const it = items.find((i) => i.id === add.item);
+                    return it
+                      ? [
+                          ...it.units.map((u) => ({ value: u.code, label: u.name })),
+                          { value: it.base_unit_code, label: it.base_unit_name },
+                        ]
+                      : [];
+                  })()}
+                />
+                <TextField
+                  label={tx(T, "الكمية")}
+                  mono
+                  keyboardType="decimal-pad"
+                  value={add.qty}
+                  onChangeText={(v) => setAdd({ ...add, qty: v })}
+                />
+                <TextField
+                  label={tx(T, "سعر الوحدة")}
+                  mono
+                  keyboardType="decimal-pad"
+                  value={add.price}
+                  onChangeText={(v) => setAdd({ ...add, price: v })}
+                  error={addError || undefined}
+                />
+                <Button
+                  label={tx(T, "أضف صنفاً")}
+                  variant="secondary"
+                  loading={busy}
+                  disabledReason={
+                    offlineReason ??
+                    (!add.item
+                      ? tx(T, "أضف صنفاً واحداً على الأقل")
+                      : !add.unit
+                        ? tx(T, "اختر الوحدة")
+                        : !(toMilli(add.qty) > 0)
+                          ? tx(T, "الكمية مطلوبة")
+                          : undefined)
+                  }
+                  onPress={() => void addLine()}
+                />
+              </Block>
+            ) : null}
           </>
         ) : null}
         <View style={{ height: SPACE["4"] }} />

@@ -520,6 +520,8 @@ def line_payload(ln: PurchaseDocumentLine) -> dict[str, Any]:
                 else ""
             )
         ),
+        # سطر يدوي (I-15): بلا أمر ولا استلام — يُزال من المسوّدة
+        "removable": ln.order_line_id is None and ln.ordered_qty_milli == 0,
         "line_no": ln.line_no,
     }
 
@@ -559,6 +561,11 @@ def document_payload(d: PurchaseDocument, viewer: home.Viewer | None = None) -> 
         "linked_receipts": [_receipt_brief(rc) for rc in linked_receipts(d)],
         "receipt_candidates": [_receipt_brief(rc) for rc in candidates],
         "blockers": blockers(d, candidates=candidates),
+        # إضافة سطر يدوياً (I-15): المسوّدة غير المربوطة باستلام — المربوط كمياته من الاستلام (د-١)
+        "can_edit_lines": viewer is not None
+        and can_create(viewer)
+        and d.status != PurchaseDocument.Status.APPROVED
+        and not d.receipt_links.filter(kind=LINKED).exists(),
         "approval": {
             "viewer_name": viewer.user.display_name if viewer is not None else "",
             "limit_minor": str(limit) if limit is not None else "",
@@ -584,6 +591,9 @@ def blockers(
     out: list[dict[str, Any]] = []
     if not d.supplier_invoice_number.strip():
         out.append({"code": "invoice_number_required", "title": "رقم الفاتورة"})
+    # المستند المباشر يبدأ بلا سطور (I-15، 0005 §٣٠٤): لا اعتماد لمستند لا يُدخل شيئاً
+    if not d.lines.filter(received_qty_milli__gt=0).exists():
+        out.append({"code": "lines_required", "title": "الأصناف"})
     for ln in d.lines.all():
         if ln.received_qty_milli > ln.ordered_qty_milli > 0 and not ln.excess_reason.strip():
             out.append(
@@ -683,6 +693,122 @@ def draft_from_order(*, actor: User, viewer: home.Viewer, order: PurchaseOrder) 
         d.total_minor = total
         d.save(update_fields=["total_minor"])
     return d
+
+
+# ------------------------------------------- I-15: المستند المباشر والسطر اليدوي (0005 §٣٠٤)
+
+
+def create_direct(
+    *, actor: User, viewer: home.Viewer, branch: Any, supplier_id: Any
+) -> PurchaseDocument:
+    """«مستند شراء مباشر» (د-٧): فاتورة من بائع جملة بلا أمر ولا استلام — المالك يعمل وحده. يبدأ
+    مسوّدة بموردها، والأصناف تُضاف سطوراً يدوية. الاعتماد كالمستند بلا استلام: يُدخل المخزون ويرفع
+    الذمّة معاً (د-١)، وما زال مانع «استلام قائم» يحرس الشحنة نفسها من الدخول مرتين."""
+    from parties.models import Party
+
+    if not can_create(viewer):
+        raise OrderRejected("permission_denied")
+    try:
+        sid = uuid.UUID(str(supplier_id))
+    except ValueError as e:
+        raise OrderRejected("supplier_required", "supplier_id") from e
+    supplier = Party.objects.filter(
+        id=sid, is_supplier=True, is_active=True, merged_into__isnull=True
+    ).first()
+    if supplier is None:
+        raise OrderRejected("supplier_required", "supplier_id")
+    d: PurchaseDocument = PurchaseDocument.objects.create(
+        tenant_id=require_tenant(),
+        number=_doc_number(),
+        supplier_id=supplier.id,
+        supplier_name=supplier.name,
+        branch=branch,
+        created_by_user_id=actor.id,
+        created_by_name=actor.display_name,
+    )
+    audit.record(
+        kind="purchase_document.direct",
+        title=f"مستند شراء مباشر {d.number} — {d.supplier_name}",
+        actor=actor,
+        branch=branch,
+        detail="بلا أمر ولا استلام",
+        ref_entity="inventory.PurchaseDocument",
+        ref_id=d.id,
+    )
+    return d
+
+
+def _editable_lines(viewer: home.Viewer, document: PurchaseDocument) -> None:
+    if not can_create(viewer):
+        raise OrderRejected("permission_denied")
+    if document.status == PurchaseDocument.Status.APPROVED:
+        raise OrderRejected("document_locked")
+    if document.receipt_links.filter(kind=LINKED).exists():
+        # المربوط باستلام: أصنافه وكمياته ما استُلم فعلاً (د-١) — لا سطر يدوي
+        raise OrderRejected("document_linked")
+
+
+def add_line(
+    *, actor: User, viewer: home.Viewer, document: PurchaseDocument, raw: dict[str, Any]
+) -> PurchaseDocumentLine:
+    """سطر يدوي في المسوّدة (I-15): الصنف بوحدة شرائه وكميته وسعره. الصنف مرة واحدة في المستند —
+    تُعدَّل كميته لا يُكرَّر. السعر صفراً يمرّ بمانع «سعر الوحدة» كبقية السطور."""
+    from inventory.purchasing import _validate_lines
+
+    _editable_lines(viewer, document)
+    resolved, errors = _validate_lines(
+        supplier_id=document.supplier_id,
+        branch_id=document.branch_id,
+        raw_lines=[raw],
+        confirmed=True,
+    )
+    if errors:
+        raise OrderRejected(str(errors[0]["code"]), "lines", {"errors": errors})
+    r = resolved[0]
+    try:
+        price = int(str(raw.get("unit_price_minor", "0") or "0"))
+    except ValueError as e:
+        raise OrderRejected("line_invalid", "unit_price_minor") from e
+    if price < 0:
+        raise OrderRejected("line_invalid", "unit_price_minor")
+    if document.lines.filter(item_id=r["item"].id).exists():
+        raise OrderRejected("line_exists", "item_id", {"item_name": r["item"].name})
+    with transaction.atomic():
+        no = (
+            document.lines.order_by("-line_no").values_list("line_no", flat=True).first() or 0
+        ) + 1
+        ln: PurchaseDocumentLine = PurchaseDocumentLine.objects.create(
+            tenant_id=document.tenant_id,
+            document=document,
+            item_id=r["item"].id,
+            item_name=r["item"].name,
+            unit_code=r["unit_code"],
+            unit_name=r["unit_name"],
+            factor_milli=r["factor_milli"],
+            ordered_qty_milli=0,
+            received_qty_milli=r["qty_milli"],
+            base_qty_milli=r["base_qty_milli"],
+            unit_price_minor=price,
+            line_no=no,
+        )
+        document.total_minor = _lines_total(document)
+        document.save(update_fields=["total_minor", "updated_at"])
+    return ln
+
+
+def remove_line(
+    *, actor: User, viewer: home.Viewer, document: PurchaseDocument, line_id: str
+) -> PurchaseDocument:
+    """يزيل سطراً يدوياً من المسوّدة — سطر الأمر لا يُزال (كميته صفر إن لم يصل)."""
+    _editable_lines(viewer, document)
+    ln = document.lines.filter(id=line_id).first() if line_id else None
+    if ln is None or ln.order_line_id is not None or ln.ordered_qty_milli != 0:
+        raise OrderRejected("line_not_removable", "line_id")
+    with transaction.atomic():
+        ln.delete()
+        document.total_minor = _lines_total(document)
+        document.save(update_fields=["total_minor", "updated_at"])
+    return document
 
 
 def save_draft(

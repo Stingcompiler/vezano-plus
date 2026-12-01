@@ -224,6 +224,32 @@ class PurchaseOrderDocumentView(APIView):
             return Response({"document": purchase_docs.document_payload(d, v)})
 
 
+class PurchaseDocumentsView(APIView):
+    """«مستند شراء مباشر» (I-15، 0005 §٣٠٤): مسوّدة بمورد بلا أمر ولا استلام."""
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(request=None, responses={201: None, 400: None, 403: None})
+    def post(self, request: Request) -> Response:
+        auth = request.auth
+        tid = _tenant(auth)
+        if tid is None or not isinstance(auth, AuthContext):
+            return Response({"detail": "tenant_session_required"}, status=status.HTTP_403_FORBIDDEN)
+        body: dict[str, Any] = request.data if isinstance(request.data, dict) else {}
+        with tenant_context(tid):
+            v = _viewer(auth)
+            branch = _branch(v, body.get("branch_id"))
+            if branch is None:
+                return Response({"detail": "branch_required"}, status=400)
+            try:
+                d = purchase_docs.create_direct(
+                    actor=auth.user, viewer=v, branch=branch, supplier_id=body.get("supplier_id")
+                )
+            except purchasing.OrderRejected as e:
+                return _reject_doc(e)
+            return Response({"document": purchase_docs.document_payload(d, v)}, status=201)
+
+
 class PurchaseDocumentDetailView(APIView):
     permission_classes = (IsAuthenticated,)
 
@@ -280,7 +306,7 @@ class PurchaseDocumentDetailView(APIView):
 
 
 class PurchaseDocumentActionView(APIView):
-    """approve · receipts (ربط باستلام قائم — د-١) · refer · return"""
+    """approve · receipts (ربط باستلام قائم — د-١) · refer · return · add_line/remove_line (I-15)"""
 
     permission_classes = (IsAuthenticated,)
 
@@ -319,6 +345,12 @@ class PurchaseDocumentActionView(APIView):
                     )
                 elif action == "refer":
                     purchase_docs.refer(actor=auth.user, viewer=v, document=d)
+                elif action == "add_line":
+                    purchase_docs.add_line(actor=auth.user, viewer=v, document=d, raw=body)
+                elif action == "remove_line":
+                    purchase_docs.remove_line(
+                        actor=auth.user, viewer=v, document=d, line_id=str(body.get("line_id", ""))
+                    )
                 elif action == "return":
                     r = purchase_docs.record_return(
                         actor=auth.user, viewer=v, document=d, lines=list(body.get("lines") or [])

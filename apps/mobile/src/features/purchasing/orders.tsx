@@ -197,6 +197,16 @@ export function OrdersScreen() {
           onPress={() => router.push("/purchasing/orders/new")}
           disabledReason={createReason}
         />
+        {/* فاتورة بائع جملة بلا أمر (I-15، د-٧ — 0005 §٣٠٤) */}
+        {data?.can_create ? (
+          <View style={{ marginTop: SPACE["2"] }}>
+            <Button
+              label={tx(T, "مستند شراء مباشر")}
+              variant="secondary"
+              onPress={() => router.push("/purchasing/documents/new")}
+            />
+          </View>
+        ) : null}
       </View>
 
       {state === "loading" ? (

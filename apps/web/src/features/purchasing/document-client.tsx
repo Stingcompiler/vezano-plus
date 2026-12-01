@@ -6,6 +6,7 @@ import {
   formatQty,
   Frame,
   Notice,
+  SelectField,
   Status,
   SwitchField,
   TextField,
@@ -39,6 +40,17 @@ export interface DocLine {
   is_gift: boolean;
   returned_qty_milli: string;
   diff: "" | "qty" | "price";
+  /** سطر يدوي بلا أمر ولا استلام (I-15) — يُزال من المسوّدة */
+  removable: boolean;
+}
+
+/** صنف الكتالوج لسطر يدوي: وحدة الشراء ومعاملها. */
+interface ItemOpt {
+  id: string;
+  name: string;
+  base_unit_code: string;
+  base_unit_name: string;
+  units: { code: string; name: string }[];
 }
 
 interface Blocker {
@@ -46,7 +58,8 @@ interface Blocker {
     | "invoice_number_required"
     | "excess_reason_required"
     | "price_required"
-    | "receipt_link_required";
+    | "receipt_link_required"
+    | "lines_required";
   line_id?: string;
   item_name?: string;
   received_qty_milli?: string;
@@ -93,6 +106,8 @@ export interface Doc {
   linked_receipts: ReceiptBrief[];
   receipt_candidates: ReceiptBrief[];
   blockers: Blocker[];
+  /** المسوّدة غير المربوطة باستلام تقبل سطراً يدوياً (I-15، 0005 §٣٠٤) */
+  can_edit_lines: boolean;
   approval: {
     viewer_name: string;
     limit_minor: string;
@@ -128,6 +143,9 @@ export function DocumentClient({ documentId, orderId }: { documentId?: string; o
   >({});
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [items, setItems] = useState<ItemOpt[]>([]);
+  const [add, setAdd] = useState({ item: "", unit: "", qty: "", price: "" });
+  const [addError, setAddError] = useState("");
   const appRef = useRef(app);
   appRef.current = app;
 
@@ -162,6 +180,16 @@ export function DocumentClient({ documentId, orderId }: { documentId?: string; o
       if (body) applyDoc(body.document);
     })().catch(() => undefined);
   }, [router, documentId, orderId, applyDoc]);
+
+  const editable = doc?.can_edit_lines ?? false;
+  useEffect(() => {
+    if (!editable) return;
+    void (async () => {
+      const { data } = await api().GET("/api/catalog/items", { params: { query: {} } });
+      const body = data as unknown as { items: ItemOpt[] } | undefined;
+      if (body) setItems(body.items);
+    })().catch(() => undefined);
+  }, [editable]);
 
   const lineBody = () =>
     (doc?.lines ?? []).map((l) => {
@@ -227,6 +255,65 @@ export function DocumentClient({ documentId, orderId }: { documentId?: string; o
         {
           params: { path: { document_id: doc.id, action: "receipts" } },
           body: { [kind]: [receiptId] } as never,
+        },
+      );
+      const body = data as unknown as { document: Doc } | undefined;
+      if (response.ok && body) applyDoc(body.document);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** سطر يدوي (I-15): يُحفظ ما كُتب أولاً، ثم يُضاف الصنف بكميته وسعره. */
+  const addLine = async () => {
+    if (!doc || busy) return;
+    setBusy(true);
+    setAddError("");
+    try {
+      await save();
+      const { data, error, response } = await api().POST(
+        "/api/inventory/purchasing/documents/{document_id}/{action}",
+        {
+          params: { path: { document_id: doc.id, action: "add_line" } },
+          body: {
+            item_id: add.item,
+            unit_code: add.unit,
+            qty_milli: String(Math.round(Number(add.qty || "0") * 1000)),
+            unit_price_minor: String(Math.round(Number(add.price || "0") * 100)),
+          } as never,
+        },
+      );
+      const body = data as unknown as { document: Doc } | undefined;
+      if (response.ok && body) {
+        applyDoc(body.document);
+        setAdd({ item: "", unit: "", qty: "", price: "" });
+        return;
+      }
+      const code = (error as unknown as { detail?: string } | undefined)?.detail;
+      setAddError(
+        code === "line_exists"
+          ? "الصنف في المستند — عدّل كميته."
+          : code === "unit_required" || code === "unit_unknown"
+            ? "اختر الوحدة"
+            : code === "qty_required"
+              ? "الكمية مطلوبة"
+              : "تعذّر الحفظ. أعد المحاولة.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeLine = async (lineId: string) => {
+    if (!doc || busy) return;
+    setBusy(true);
+    try {
+      await save();
+      const { data, response } = await api().POST(
+        "/api/inventory/purchasing/documents/{document_id}/{action}",
+        {
+          params: { path: { document_id: doc.id, action: "remove_line" } },
+          body: { line_id: lineId } as never,
         },
       );
       const body = data as unknown as { document: Doc } | undefined;
@@ -439,6 +526,11 @@ export function DocumentClient({ documentId, orderId }: { documentId?: string; o
                       يحتاج سطراً: هديّة، أم خطأ المورد، أم تعديل متّفق عليه هاتفياً.
                     </p>
                   ))}
+                {doc.blockers.some((b) => b.code === "lines_required") ? (
+                  <p className="acc-lead">
+                    <strong>الأصناف</strong> · أضف صنفاً واحداً على الأقل
+                  </p>
+                ) : null}
                 {doc.blockers
                   .filter((b) => b.code === "price_required")
                   .map((b) => (
@@ -574,7 +666,11 @@ export function DocumentClient({ documentId, orderId }: { documentId?: string; o
                                       [l.id]: { ...p[l.id], qty: ev.target.value },
                                     }))
                                   }
-                                  hint={`${l.unit_name} · المطلوب ${qty(l.ordered_qty_milli)}`}
+                                  hint={
+                                    l.removable
+                                      ? l.unit_name
+                                      : `${l.unit_name} · المطلوب ${qty(l.ordered_qty_milli)}`
+                                  }
                                 />
                                 {l.diff === "qty" || ex ? (
                                   <TextField
@@ -644,12 +740,84 @@ export function DocumentClient({ documentId, orderId }: { documentId?: string; o
                           </td>
                           <td>
                             <span className="sting-mono">{formatMinor(l.line_total_minor)}</span>
+                            {editable && l.removable ? (
+                              <Button
+                                variant="quiet"
+                                onClick={() => void removeLine(l.id)}
+                                disabledReason={busy ? "جارٍ الحفظ" : undefined}
+                              >
+                                أزل
+                              </Button>
+                            ) : null}
                           </td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
+                {editable ? (
+                  <div className="acc-choice" data-testid="pur-add-line">
+                    {doc.lines.length === 0 ? (
+                      <p className="acc-lead">أضف الأصناف كما في فاتورة المورد.</p>
+                    ) : null}
+                    <SelectField
+                      label="الصنف"
+                      value={add.item}
+                      onChange={(e) => setAdd({ ...add, item: e.target.value, unit: "" })}
+                      options={[
+                        { value: "", label: "— اختر —" },
+                        ...items.map((i) => ({ value: i.id, label: i.name })),
+                      ]}
+                    />
+                    <SelectField
+                      label="وحدة الشراء"
+                      value={add.unit}
+                      onChange={(e) => setAdd({ ...add, unit: e.target.value })}
+                      options={[
+                        { value: "", label: "— الوحدة —" },
+                        ...(() => {
+                          const it = items.find((i) => i.id === add.item);
+                          return it
+                            ? [
+                                ...it.units.map((u) => ({ value: u.code, label: u.name })),
+                                { value: it.base_unit_code, label: it.base_unit_name },
+                              ]
+                            : [];
+                        })(),
+                      ]}
+                    />
+                    <TextField
+                      label="الكمية"
+                      mono
+                      value={add.qty}
+                      onChange={(e) => setAdd({ ...add, qty: e.target.value })}
+                    />
+                    <TextField
+                      label="سعر الوحدة"
+                      mono
+                      value={add.price}
+                      onChange={(e) => setAdd({ ...add, price: e.target.value })}
+                      error={addError || undefined}
+                    />
+                    <div className="acc-actions">
+                      <Button
+                        onClick={() => void addLine()}
+                        loading={busy}
+                        disabledReason={
+                          !add.item
+                            ? "أضف صنفاً واحداً على الأقل"
+                            : !add.unit
+                              ? "اختر الوحدة"
+                              : !(Number(add.qty) > 0)
+                                ? "الكمية مطلوبة"
+                                : undefined
+                        }
+                      >
+                        أضف صنفاً
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
                 <div className="acc-choice__head">
                   <strong>الإجمالي للاعتماد</strong>
                   <span className="sting-mono home-kpi__value">{formatMinor(doc.total_minor)}</span>
