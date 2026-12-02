@@ -122,7 +122,8 @@ test.describe("CUS-03", () => {
     });
     await page.getByRole("button", { name: "خصم نهاية الأسبوع" }).click();
     await expect(page.getByText("خصم 10% على السكر والأرز حتى الجمعة — مخزن البركة")).toBeVisible();
-    expect(read.some((u) => u.includes("/messages/m1/read"))).toBe(true);
+    // طلب «مقروءة» يُرسل بعد فتح الرسالة لا قبل ظهورها — يُنتظر لا يُفحص فوراً (كان متقطّعاً)
+    await expect.poll(() => read.some((u) => u.includes("/messages/m1/read"))).toBe(true);
     await page.getByRole("button", { name: "عرض انتهى" }).click();
     await expectFrame(page, info, {
       screenId: "CUS-03",
