@@ -25,9 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      HOST: 57.129.162.57
+      HOST: 51.161.178.11
       # مفتاح الخادم العام مثبَّت — لا ثقة أول اتصال
-      HOST_KEY: "57.129.162.57 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB47+7Uf067sbJXm687LAl7lCcnPbEda4gpVkg97BNny"
+      HOST_KEY: "51.161.178.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINLVML5jcFv96deNmlvhQQOvqxy8buNYCZAOinm2Zazl"
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - name: Deploy to plus.vezano.app

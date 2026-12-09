@@ -124,10 +124,10 @@ cd vezano-plus && git pull && cd deploy/ovh && docker compose up -d --build
 **التجهيز — مرة واحدة:**
 ```bash
 # 1) على الخادم (بعد أن يصله هذا الكود بنشر يدوي أخير):
-ssh ubuntu@57.129.162.57 'bash /srv/apps/vezano-plus/deploy/ovh/setup-auto-deploy.sh'
+ssh ubuntu@51.161.178.11 'bash /srv/apps/vezano-plus/deploy/ovh/setup-auto-deploy.sh'
 # 2) من جهازك: المفتاح الخاص إلى أسرار GitHub دون أن يُعرض، ويُحذف من الخادم في الخطوة نفسها.
 #    الشرط [ -n ] يمنع حفظ سرّ فارغ إن لم يوجد الملف.
-k=$(ssh ubuntu@57.129.162.57 'cat ~/.ssh/vezano_plus_actions && rm ~/.ssh/vezano_plus_actions') && [ -n "$k" ] && printf '%s\n' "$k" | gh secret set VPS_DEPLOY_KEY -R Stingcompiler/vezano-plus
+k=$(ssh ubuntu@51.161.178.11 'cat ~/.ssh/vezano_plus_actions && rm ~/.ssh/vezano_plus_actions') && [ -n "$k" ] && printf '%s\n' "$k" | gh secret set VPS_DEPLOY_KEY -R Stingcompiler/vezano-plus
 # 3) تجربة: نشر آخر main الآن
 gh workflow run deploy.yml -R Stingcompiler/vezano-plus
 ```
