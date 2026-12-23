@@ -11,12 +11,14 @@
  * - **السحب:** مبيعات الأجهزة الأخرى ومرتجعاتها وسنداتها مستنداتٍ، وتغيّر الأرصدة إشارةً لجلبها
  *   (docs/device-data-sync.md).
  */
+import { pruneLocal } from "@sting/sync-core";
 import { useEffect, useRef } from "react";
 
 import { useApp } from "@/lib/app-context";
 import { refreshBalances, refreshCatalog, refreshParties } from "@/lib/catalog-refresh";
 import { hasLocalSetup } from "@/lib/device-setup";
 import { renewDeviceSession, setDeviceAdopter, setSessionAccess } from "@/lib/device-session";
+import { getStorage } from "@/lib/storage";
 import { countPending, pullPending, pushPending } from "@/lib/sync";
 
 const PUSH_EVERY_MS = 30_000;
@@ -65,6 +67,8 @@ export function BackgroundSync() {
           await refreshCatalog();
           await refreshParties();
           await refreshBalances();
+          // بعد السحب والمطابقة: ما خرج من نافذة الـ90 يوماً ويشمله رصيد الخادم (م١١)، مرة في اليوم
+          await pruneLocal(getStorage());
         }
       } catch {
         /* الشبكة سقطت أثناء المحاولة — الدورة التالية تعيد */

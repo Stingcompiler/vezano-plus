@@ -1,5 +1,5 @@
 import { countPending, pullPending, pushPending } from "@sting/app-core";
-import type { TransportFailure } from "@sting/sync-core";
+import { pruneLocal, type TransportFailure } from "@sting/sync-core";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 
@@ -57,6 +57,8 @@ export function BackgroundSync() {
         await refreshCatalog(api);
         await refreshParties(api);
         await refreshBalances(api);
+        // بعد السحب والمطابقة: ما خرج من نافذة الـ90 يوماً ويشمله رصيد الخادم (م١١)، مرة في اليوم
+        await pruneLocal(storage);
       } catch {
         /* الشبكة سقطت أثناء المحاولة — الدورة التالية تعيد */
       } finally {
