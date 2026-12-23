@@ -70,14 +70,15 @@ class PushView(APIView):
                 {"detail": sorted(blocked)[0]}, status=status.HTTP_503_SERVICE_UNAVAILABLE
             )
         try:
-            with tenant_context(auth.tenant_id):
-                # فرع الجهاز من المصادقة: مفتاح كيانات الفرع في sync_log وحدّ ما يكتبه الجهاز
-                response = push(
-                    device_id=auth.device.id,
-                    actor_user_id=auth.user.id,
-                    envelope=s.validated_data,
-                    branch_id=str(auth.device.branch_id),
-                )
+            # بلا سياق خارجي عمداً: `push` يفتح معاملة لكل عملية فيُلتزم بها ويُحرَّر قفل المستأجر
+            # قبل التالية (م٨). فرع الجهاز من المصادقة: مفتاح كيانات الفرع وحدّ ما يكتبه الجهاز
+            response = push(
+                tenant_id=auth.tenant_id,
+                device_id=auth.device.id,
+                actor_user_id=auth.user.id,
+                envelope=s.validated_data,
+                branch_id=str(auth.device.branch_id),
+            )
         except PushError as e:
             code = (
                 status.HTTP_409_CONFLICT
@@ -120,7 +121,7 @@ class PullView(APIView):
         # الفروع المصرح بها للجهاز: فرع تسجيله (تعدد الفروع لجهاز واحد يُفتح مع باقة السلسلة §١٠.١)
         branch_ids = [str(auth.device.branch_id)]
         try:
-            with tenant_context(auth.tenant_id):
+            with tenant_context(auth.tenant_id, snapshot=True):
                 page = pull(
                     device_id=auth.device.id, branch_ids=branch_ids, envelope=s.validated_data
                 )
