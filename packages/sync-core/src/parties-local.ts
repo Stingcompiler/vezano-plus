@@ -27,6 +27,9 @@ export interface LocalParty {
   readonly balance_minor: string;
   /** وقت تغطية الرصيد الخادمي — ما وقع بعده على هذا الجهاز يُضاف ولو أُكِّد (§١٤.١، ACC-02). */
   readonly balance_as_of?: string | undefined;
+  /** عدّاد الخادم لحظة حساب الرصيد وجيله — القاعدة الأولى للتغطية (`coverage.ts`). */
+  readonly balance_seq?: string | undefined;
+  readonly balance_epoch?: string | undefined;
   readonly last_sale_at: string;
   readonly is_active: boolean;
   readonly deactivated_at: string;

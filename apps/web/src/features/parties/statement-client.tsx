@@ -1,10 +1,13 @@
 "use client";
 
 import {
+  coveredByServer,
+  EPOCH_KEY,
   type LocalReceipt,
   type LocalSale,
   maskPhone,
   PARTY_PREFIX,
+  partyCoverage,
   readLocalParties,
   readReceipts,
   readSales,
@@ -171,18 +174,15 @@ export function StatementClient({ partyId }: { partyId: string }) {
         return;
       }
       if (local) setParty({ name: local.name, phone: local.phone, since: local.updated_at || "" });
-      const asOf =
-        (
-          (await storage.read((tx) => tx.getProjection(PARTY_PREFIX + partyId)))?.value as
-            { balance_as_of?: string } | undefined
-        )?.balance_as_of ?? "";
+      const coverage = await storage.read(async (tx) =>
+        partyCoverage(await tx.getProjection(PARTY_PREFIX + partyId), await tx.getMeta(EPOCH_KEY)),
+      );
       // المعلّق من هذا الجهاز: آجل لم يؤكَّد أو وقع بعد تغطية الرصيد الخادمي (§٢٤)
       const pend: LocalSale[] = [];
       for (const s of sales) {
         if (s.party_id !== partyId || BigInt(s.credit_minor) <= 0n) continue;
         const op = await storage.read((tx) => tx.getOperation(s.operation_id));
-        const covered = op?.state === "synced" && (!asOf || s.occurred_at <= asOf);
-        if (!covered) pend.push(s);
+        if (!coveredByServer(op, s.occurred_at, coverage)) pend.push(s);
       }
       setLocalPending(pend);
       // السندات المحلية غير المغطّاة (سداد نقدي يخفّض؛ تحويل مسجَّل بلا أثر؛ ردّ يرفع) — PTY-06
@@ -190,8 +190,7 @@ export function StatementClient({ partyId }: { partyId: string }) {
       for (const r of receipts) {
         if (r.party_id !== partyId || r.kind === "payment") continue;
         const op = await storage.read((tx) => tx.getOperation(r.operation_id));
-        const covered = op?.state === "synced" && (!asOf || r.occurred_at <= asOf);
-        if (!covered) pendRec.push(r);
+        if (!coveredByServer(op, r.occurred_at, coverage)) pendRec.push(r);
       }
       setLocalReceipts(pendRec);
       if (raw) setCached(JSON.parse(raw) as Statement);

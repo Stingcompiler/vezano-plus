@@ -17116,7 +17116,13 @@
         "balance_as_of": {
          "type": "string"
         },
+        "balance_epoch": {
+         "type": "string"
+        },
         "balance_minor": {
+         "type": "string"
+        },
+        "balance_seq": {
          "type": "string"
         },
         "credit_limit_minor": {
@@ -17176,6 +17182,8 @@
         "merged_into",
         "balance_minor",
         "balance_as_of",
+        "balance_seq",
+        "balance_epoch",
         "last_sale_at",
         "is_active",
         "deactivated_at",
@@ -17221,7 +17229,13 @@
         "balance_as_of": {
          "type": "string"
         },
+        "balance_epoch": {
+         "type": "string"
+        },
         "balance_minor": {
+         "type": "string"
+        },
+        "balance_seq": {
          "type": "string"
         },
         "credit_limit_minor": {
@@ -17290,6 +17304,8 @@
         "merged_into",
         "balance_minor",
         "balance_as_of",
+        "balance_seq",
+        "balance_epoch",
         "last_sale_at",
         "is_active",
         "deactivated_at",
@@ -17496,7 +17512,13 @@
        "balance_as_of": {
         "type": "string"
        },
+       "balance_epoch": {
+        "type": "string"
+       },
        "balance_minor": {
+        "type": "string"
+       },
+       "balance_seq": {
         "type": "string"
        },
        "credit_limit_minor": {
@@ -17565,6 +17587,8 @@
        "merged_into",
        "balance_minor",
        "balance_as_of",
+       "balance_seq",
+       "balance_epoch",
        "last_sale_at",
        "is_active",
        "deactivated_at",
@@ -17738,7 +17762,13 @@
      "balance_as_of": {
       "type": "string"
      },
+     "balance_epoch": {
+      "type": "string"
+     },
      "balance_minor": {
+      "type": "string"
+     },
+     "balance_seq": {
       "type": "string"
      },
      "can_edit": {
@@ -17853,7 +17883,13 @@
         "balance_as_of": {
          "type": "string"
         },
+        "balance_epoch": {
+         "type": "string"
+        },
         "balance_minor": {
+         "type": "string"
+        },
+        "balance_seq": {
          "type": "string"
         },
         "credit_limit_minor": {
@@ -17913,6 +17949,8 @@
         "merged_into",
         "balance_minor",
         "balance_as_of",
+        "balance_seq",
+        "balance_epoch",
         "last_sale_at",
         "is_active",
         "deactivated_at",
@@ -17956,6 +17994,8 @@
     "required": [
      "aliases",
      "balance_as_of",
+     "balance_seq",
+     "balance_epoch",
      "balance_minor",
      "can_edit",
      "can_open_balance",
@@ -18007,7 +18047,13 @@
        "balance_as_of": {
         "type": "string"
        },
+       "balance_epoch": {
+        "type": "string"
+       },
        "balance_minor": {
+        "type": "string"
+       },
+       "balance_seq": {
         "type": "string"
        },
        "credit_limit_minor": {
@@ -18070,6 +18116,8 @@
        "merged_into",
        "balance_minor",
        "balance_as_of",
+       "balance_seq",
+       "balance_epoch",
        "last_sale_at",
        "is_active",
        "deactivated_at",
@@ -18088,7 +18136,13 @@
        "balance_as_of": {
         "type": "string"
        },
+       "balance_epoch": {
+        "type": "string"
+       },
        "balance_minor": {
+        "type": "string"
+       },
+       "balance_seq": {
         "type": "string"
        },
        "credit_limit_minor": {
@@ -18151,6 +18205,8 @@
        "merged_into",
        "balance_minor",
        "balance_as_of",
+       "balance_seq",
+       "balance_epoch",
        "last_sale_at",
        "is_active",
        "deactivated_at",
@@ -18208,7 +18264,13 @@
        "balance_as_of": {
         "type": "string"
        },
+       "balance_epoch": {
+        "type": "string"
+       },
        "balance_minor": {
+        "type": "string"
+       },
+       "balance_seq": {
         "type": "string"
        },
        "credit_limit_minor": {
@@ -18277,6 +18339,8 @@
        "merged_into",
        "balance_minor",
        "balance_as_of",
+       "balance_seq",
+       "balance_epoch",
        "last_sale_at",
        "is_active",
        "deactivated_at",
@@ -29487,7 +29551,13 @@
      "balance_as_of": {
       "type": "string"
      },
+     "balance_epoch": {
+      "type": "string"
+     },
      "balance_minor": {
+      "type": "string"
+     },
+     "balance_seq": {
       "type": "string"
      },
      "can_edit": {
@@ -29586,6 +29656,8 @@
     "required": [
      "aliases",
      "balance_as_of",
+     "balance_seq",
+     "balance_epoch",
      "balance_minor",
      "can_edit",
      "can_open_balance",
@@ -49038,7 +49110,13 @@
      "balance_as_of": {
       "type": "string"
      },
+     "balance_epoch": {
+      "type": "string"
+     },
      "balance_minor": {
+      "type": "string"
+     },
+     "balance_seq": {
       "type": "string"
      },
      "credit_limit_minor": {
@@ -49098,6 +49176,8 @@
      "merged_into",
      "balance_minor",
      "balance_as_of",
+     "balance_seq",
+     "balance_epoch",
      "last_sale_at",
      "is_active",
      "deactivated_at",
@@ -49168,7 +49248,13 @@
        "balance_as_of": {
         "type": "string"
        },
+       "balance_epoch": {
+        "type": "string"
+       },
        "balance_minor": {
+        "type": "string"
+       },
+       "balance_seq": {
         "type": "string"
        },
        "credit_limit_minor": {
@@ -49237,6 +49323,8 @@
        "merged_into",
        "balance_minor",
        "balance_as_of",
+       "balance_seq",
+       "balance_epoch",
        "last_sale_at",
        "is_active",
        "deactivated_at",
@@ -49338,7 +49426,13 @@
        "balance_as_of": {
         "type": "string"
        },
+       "balance_epoch": {
+        "type": "string"
+       },
        "balance_minor": {
+        "type": "string"
+       },
+       "balance_seq": {
         "type": "string"
        },
        "credit_limit_minor": {
@@ -49407,6 +49501,8 @@
        "merged_into",
        "balance_minor",
        "balance_as_of",
+       "balance_seq",
+       "balance_epoch",
        "last_sale_at",
        "is_active",
        "deactivated_at",
@@ -49565,7 +49661,13 @@
        "balance_as_of": {
         "type": "string"
        },
+       "balance_epoch": {
+        "type": "string"
+       },
        "balance_minor": {
+        "type": "string"
+       },
+       "balance_seq": {
         "type": "string"
        },
        "credit_limit_minor": {
@@ -49634,6 +49736,8 @@
        "merged_into",
        "balance_minor",
        "balance_as_of",
+       "balance_seq",
+       "balance_epoch",
        "last_sale_at",
        "is_active",
        "deactivated_at",
@@ -49654,7 +49758,13 @@
        "balance_as_of": {
         "type": "string"
        },
+       "balance_epoch": {
+        "type": "string"
+       },
        "balance_minor": {
+        "type": "string"
+       },
+       "balance_seq": {
         "type": "string"
        },
        "credit_limit_minor": {
@@ -49723,6 +49833,8 @@
        "merged_into",
        "balance_minor",
        "balance_as_of",
+       "balance_seq",
+       "balance_epoch",
        "last_sale_at",
        "is_active",
        "deactivated_at",
@@ -49764,7 +49876,13 @@
        "balance_as_of": {
         "type": "string"
        },
+       "balance_epoch": {
+        "type": "string"
+       },
        "balance_minor": {
+        "type": "string"
+       },
+       "balance_seq": {
         "type": "string"
        },
        "credit_limit_minor": {
@@ -49833,6 +49951,8 @@
        "merged_into",
        "balance_minor",
        "balance_as_of",
+       "balance_seq",
+       "balance_epoch",
        "last_sale_at",
        "is_active",
        "deactivated_at",
@@ -49911,7 +50031,13 @@
        "balance_as_of": {
         "type": "string"
        },
+       "balance_epoch": {
+        "type": "string"
+       },
        "balance_minor": {
+        "type": "string"
+       },
+       "balance_seq": {
         "type": "string"
        },
        "credit_limit_minor": {
@@ -49980,6 +50106,8 @@
        "merged_into",
        "balance_minor",
        "balance_as_of",
+       "balance_seq",
+       "balance_epoch",
        "last_sale_at",
        "is_active",
        "deactivated_at",
@@ -50011,7 +50139,13 @@
      "balance_as_of": {
       "type": "string"
      },
+     "balance_epoch": {
+      "type": "string"
+     },
      "balance_minor": {
+      "type": "string"
+     },
+     "balance_seq": {
       "type": "string"
      },
      "can_edit": {
@@ -50126,7 +50260,13 @@
         "balance_as_of": {
          "type": "string"
         },
+        "balance_epoch": {
+         "type": "string"
+        },
         "balance_minor": {
+         "type": "string"
+        },
+        "balance_seq": {
          "type": "string"
         },
         "credit_limit_minor": {
@@ -50186,6 +50326,8 @@
         "merged_into",
         "balance_minor",
         "balance_as_of",
+        "balance_seq",
+        "balance_epoch",
         "last_sale_at",
         "is_active",
         "deactivated_at",
@@ -50229,6 +50371,8 @@
     "required": [
      "aliases",
      "balance_as_of",
+     "balance_seq",
+     "balance_epoch",
      "balance_minor",
      "can_edit",
      "can_open_balance",
@@ -55331,7 +55475,13 @@
          "balance_as_of": {
           "type": "string"
          },
+         "balance_epoch": {
+          "type": "string"
+         },
          "balance_minor": {
+          "type": "string"
+         },
+         "balance_seq": {
           "type": "string"
          },
          "credit_limit_minor": {
@@ -55400,6 +55550,8 @@
          "merged_into",
          "balance_minor",
          "balance_as_of",
+         "balance_seq",
+         "balance_epoch",
          "last_sale_at",
          "is_active",
          "deactivated_at",
@@ -56389,7 +56541,13 @@
           "balance_as_of": {
            "type": "string"
           },
+          "balance_epoch": {
+           "type": "string"
+          },
           "balance_minor": {
+           "type": "string"
+          },
+          "balance_seq": {
            "type": "string"
           },
           "barcode": {

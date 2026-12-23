@@ -197,6 +197,14 @@ export async function activateBootstrap(
       localFrontier: await tx.currentLocalSeq(),
     });
     await tx.putMeta(ACTIVE_SNAPSHOT_KEY, p.image.snapshot_id);
+    // نسخة من جيل آخر: أرقام العمليات المؤكدة من الجيل السابق لا تُقارن بأرصدة هذا (كما في `adoptEpoch`)
+    const previous = await tx.getMeta("sync_epoch");
+    if (previous && previous !== p.image.sync_epoch)
+      for (const op of await tx.listOperationsByState("synced"))
+        await tx.putOperation({
+          ...op,
+          members: op.members.map((m) => ({ ...m, serverSeq: null })),
+        });
     await tx.putMeta("sync_epoch", p.image.sync_epoch);
     for (const group of TRANSACTION_GROUPS) {
       await tx.advanceCursor({

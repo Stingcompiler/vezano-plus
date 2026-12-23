@@ -686,7 +686,7 @@ def test_party_figures_match_per_party_balances(ctx: dict[str, Any]) -> None:
         assert len(services.BULK_LAST_SALE_PROVIDERS) == len(services.LAST_SALE_PROVIDERS)
         with CaptureQueriesContext(connection) as q:
             figures = services.party_figures(parties)
-        assert len(q.captured_queries) <= 15
+        assert len(q.captured_queries) <= 17  # منها قراءتا العدّاد (`BalanceMark`)
         for p in parties:
             f = figures[p.id]
             assert f.balance_minor == services.balance_minor(p), p.name
