@@ -13,6 +13,7 @@ from django.test import Client
 from catalog import services
 from catalog.limits import FACTOR_MAX_MILLI, IMAGE_MAX_BYTES, NAME_MAX_LEN, PRICE_MAX_MINOR
 from catalog.models import ItemUnit
+from core.models import Role, UserBranchAccess
 from core.scenario import faults
 from core.scenario.seed import (
     DEMO_CASHIER_IDENTIFIER,
@@ -20,6 +21,7 @@ from core.scenario.seed import (
     DEMO_PASSWORD,
     reset_scenario,
 )
+from core.tenancy import platform_context
 from sync.push import PROTOCOL_VERSION
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -84,6 +86,16 @@ class Api:
 def _codes(r: Any) -> set[tuple[str, str]]:
     assert r.status_code == 400 and r.json()["detail"] == "validation_error"
     return {(e["field"], e["code"]) for e in r.json()["errors"]}
+
+
+def _make_manager() -> None:
+    """الكاشير لا يغيّر المعامل ولا يعطّل صنفاً (م١٤) — يُرفع هنا إلى مدير فرع ليُختبر الأثر."""
+    with platform_context():
+        for a in UserBranchAccess.unscoped.filter(role__code="cashier"):
+            a.role, _ = Role.unscoped.get_or_create(
+                tenant_id=a.tenant_id, code="manager", defaults={"name": "مدير فرع"}
+            )
+            a.save(update_fields=["role"])
 
 
 def test_units_list_carries_decimal_places() -> None:
@@ -287,7 +299,11 @@ def test_units_add_and_factor_change_keeps_past(monkeypatch: pytest.MonkeyPatch)
     assert _codes(r) == {("unit_id", "required"), ("factor_milli", "not_a_number")}
     # تغيير معامل له ماضٍ: 300 سطر بالمعامل القديم تبقى بمعاملها
     services.FACTOR_USAGE_PROVIDERS.append(lambda _iu: 300)
-    r = api.patch(f"/api/catalog/items/{tea['id']}/units/{carton['id']}", {"factor_milli": "48000"})
+    path = f"/api/catalog/items/{tea['id']}/units/{carton['id']}"
+    r = api.patch(path, {"factor_milli": "48000"})
+    assert (r.status_code, r.json()["detail"]) == (403, "permission_denied")
+    _make_manager()
+    r = api.patch(path, {"factor_milli": "48000"})
     assert r.status_code == 200, r.json()
     u = r.json()["units"][0]
     assert u["factor_milli"] == "48000" and u["prior_lines"] == 300

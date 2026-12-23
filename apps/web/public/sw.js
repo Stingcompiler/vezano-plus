@@ -30,6 +30,21 @@ const isAsset = (url) =>
 // صفحات التنقّل المخزَّنة بمساراتها محدودة العدد: مسارات الإيصالات والعملاء لا تنتهي، والأقدم يخرج
 const MAX_PAGES = 60;
 
+// ملفات البناء: كل نشر يضيف ملفاته، وكانت تتراكم ما دام SW_VERSION ثابتاً حتى يمتلئ حصّة الموقع —
+// وهي حصّة الدفتر المحلي نفسه (مراجعة 2026-12-23 م٢٣). الخطوط والأيقونات لا تُمسّ.
+const MAX_BUILD_FILES = 1200;
+
+async function rememberAsset(req, response) {
+  const cache = await caches.open(ASSET_CACHE);
+  await cache.put(req, response);
+  const build = (await cache.keys()).filter((r) =>
+    new URL(r.url).pathname.startsWith("/_next/static/"),
+  );
+  await Promise.all(
+    build.slice(0, Math.max(0, build.length - MAX_BUILD_FILES)).map((r) => cache.delete(r)),
+  );
+}
+
 async function rememberPage(pathname, response) {
   const cache = await caches.open(SHELL_CACHE);
   await cache.put(pathname, response);
@@ -77,7 +92,10 @@ self.addEventListener("fetch", (event) => {
           (hit) =>
             hit ||
             fetch(req).then((res) => {
-              if (res.ok) cache.put(req, res.clone());
+              if (res.ok) {
+                const copy = res.clone();
+                event.waitUntil(rememberAsset(req, copy).catch(() => undefined));
+              }
               return res;
             }),
         ),

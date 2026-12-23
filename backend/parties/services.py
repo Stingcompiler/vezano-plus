@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
 from core.models import Branch, Tenant, User
+from core.numbering import next_number
 from core.search_normalize import normalize_search
 from core.tenancy import require_tenant
 from parties.models import (
@@ -1493,8 +1494,13 @@ def offset_balances(
         raise CardRejected("required", "reason")
     if amount_minor > min(balance_minor(party), supplier_owed_minor(party)):
         raise CardRejected("exceeds", "amount_minor")
-    seq = PaymentReceipt.objects.filter(method="offset", kind="receipt").count() + 1
-    base = f"OFF-{seq:06d}"
+    base = str(
+        next_number(
+            PaymentReceipt.objects.filter(method="offset", kind="receipt"),
+            "receipt_number",
+            lambda n: f"OFF-{n:06d}-C",
+        )
+    ).removesuffix("-C")
     now = timezone.now()
     common: dict[str, Any] = {
         "tenant_id": require_tenant(),

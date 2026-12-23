@@ -74,6 +74,7 @@ from core.portal_views import (
     PortalSubscribeView,
 )
 from core.public_views import (
+    ClientErrorView,
     PublicContactStartView,
     PublicContactView,
     PublicDemoTrackStartView,
@@ -108,6 +109,7 @@ urlpatterns = [
     path("public/status", PublicStatusView.as_view(), name="public-status"),
     path("public/contact/start", PublicContactStartView.as_view(), name="public-contact-start"),
     path("public/contact", PublicContactView.as_view(), name="public-contact"),
+    path("public/client-error", ClientErrorView.as_view(), name="public-client-error"),
     path("public/feedback", PublicFeedbackView.as_view(), name="public-feedback"),
     path("public/demo-track/start", PublicDemoTrackStartView.as_view(), name="demo-track-start"),
     path("public/demo-track/verify", PublicDemoTrackVerifyView.as_view(), name="demo-track-verify"),

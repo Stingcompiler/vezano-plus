@@ -398,6 +398,66 @@ test.describe("مراجعة 2026-10-19 — جلسة الجهاز والرفع ا
     expect(auths.at(-1)).toBe("Bearer dev-a");
   });
 
+  test("أرصدة المخزون في الخلفية: بجلسة الجهاز وبفرعها وحده — لا بجلسة حساب تعيد فرعاً آخر", async ({
+    page,
+  }) => {
+    await seed(page, [], {
+      "device.setup": "done",
+      "device.registration": JSON.stringify({
+        deviceId: "d1",
+        prefix: "POS1",
+        branchId: "b1",
+        branchCode: "KRT",
+        registrationSecret: "reg-secret",
+      }),
+    });
+    let renews = 0;
+    let renewable = false;
+    await page.route("**/api/devices/renew", (route) => {
+      renews++;
+      return route.fulfill(
+        renewable
+          ? json(200, {
+              device_id: "d1",
+              prefix: "POS1",
+              branch_id: "b7",
+              branch_code: "OMD",
+              access: "dev-a",
+              refresh: "dev-r",
+            })
+          : json(500, { detail: "server_error" }),
+      );
+    });
+    await page.route("**/api/sync/pull", (route) =>
+      route.fulfill(json(403, { detail: "device_session_required" })),
+    );
+    await statusRoute(page);
+    const asked: (string | null)[] = [];
+    await page.route("**/api/catalog/balances**", (route) => {
+      asked.push(new URL(route.request().url()).searchParams.get("branch_id"));
+      return route.fulfill(json(200, { as_of: new Date().toISOString(), balances: [] }));
+    });
+    await login(page, "/sync");
+    const tick = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
+    // دورتان كاملتان بلا جلسة جهاز: السحب يطلب التجديد ويُرفض، ولا رصيد يُطلب
+    for (const seen of [2, 4]) {
+      await expect
+        .poll(async () => {
+          await tick();
+          return renews;
+        })
+        .toBeGreaterThanOrEqual(seen);
+    }
+    expect(asked).toEqual([]);
+    renewable = true;
+    await expect
+      .poll(async () => {
+        await tick();
+        return asked;
+      })
+      .toEqual(["b7"]);
+  });
+
   test("B3: عودة الاتصال ترفع المعلّق تلقائياً — بلا ضغط «محاولة رفع الآن»", async ({ page }) => {
     await seed(page, [sale("op-1", "INV-KRT-POS1-26-000041", "local")]);
     await statusRoute(page);

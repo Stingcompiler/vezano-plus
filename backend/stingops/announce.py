@@ -18,6 +18,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from django.db import transaction
 from django.utils import timezone
 
 from core.models import Notification, NotificationPreference, Tenant, TenantSubscription, User
@@ -151,11 +152,10 @@ def _local(dt: datetime) -> str:
 
 
 def deliver(a: PlatformAnnouncement, now: datetime | None = None) -> int:
-    """يكتب الإعلان في صناديق جمهوره مرة واحدة. يعيد عدد المتاجر."""
+    """يكتب الإعلان في صناديق جمهوره مرة واحدة. يعيد عدد المتاجر. البريد في `send_due_emails`."""
     now = now or timezone.now()
     ids = targets(a.audience, a.audience_value)
     href = a.cta_url if a.cta_url.startswith("/") else "/notify/inbox"
-    emailed = 0
     for tid in ids:
         try:
             with tenant_context(tid):
@@ -176,28 +176,55 @@ def deliver(a: PlatformAnnouncement, now: datetime | None = None) -> int:
                 if not a.send_push and n.pushed_at is None:
                     n.pushed_at = now
                     n.save(update_fields=["pushed_at"])
-            if a.send_email:
-                emailed += _send_mail(_owner_emails(tid, critical=a.kind in CRITICAL), a)
         except Exception:  # noqa: BLE001 — متجر واحد لا يوقف البقية
             log.exception("announcement delivery failed for %s", tid)
     a.delivered_at = now
     a.delivered_count = len(ids)
-    a.emailed_count = emailed
-    a.save(update_fields=["delivered_at", "delivered_count", "emailed_count"])
+    a.save(update_fields=["delivered_at", "delivered_count"])
     return len(ids)
 
 
 def deliver_due(now: datetime | None = None) -> int:
-    """ما حان إيصاله: مجدول لم يصل، نافذته لم تنتهِ، وصيانة (إنذار مسبق) أو بدأت نافذته."""
+    """ما حان إيصاله: مجدول لم يصل، نافذته لم تنتهِ، وصيانة (إنذار مسبق) أو بدأت نافذته.
+
+    كل إعلان بقفل صفّه: طلب المشغّل وحلقة الموزّع قد يلتقيان عليه (مراجعة 2026-12-23 م١٩)."""
     now = now or timezone.now()
     due = PlatformAnnouncement.objects.filter(
         status=PlatformAnnouncement.Status.SCHEDULED, delivered_at__isnull=True, ends_at__gt=now
     )
     count = 0
-    for a in due:
-        if a.kind == KIND.MAINTENANCE or a.starts_at <= now:
-            count += deliver(a, now)
+    for pk in list(due.values_list("pk", flat=True)):
+        with transaction.atomic():
+            a = due.select_for_update(skip_locked=True).filter(pk=pk).first()
+            if a is not None and (a.kind == KIND.MAINTENANCE or a.starts_at <= now):
+                count += deliver(a, now)
     return count
+
+
+def send_due_emails(now: datetime | None = None) -> int:
+    """بريد ما وصل إلى الصناديق. من حلقة الموزّع وحدها لا من طلب المشغّل: بريد مئات المتاجر واحداً
+    واحداً كان يُعلّق الطلب حتى مهلته (م١٩). الحجز يُلتزم أولاً، فالإعلان يُرسل مرة على الأكثر."""
+    now = now or timezone.now()
+    sent = 0
+    waiting = PlatformAnnouncement.objects.filter(
+        status=PlatformAnnouncement.Status.SCHEDULED,
+        send_email=True,
+        delivered_at__isnull=False,
+        emails_claimed_at__isnull=True,
+        ends_at__gt=now,
+    )
+    for a in list(waiting):
+        if not waiting.filter(pk=a.pk).update(emails_claimed_at=now):
+            continue
+        emailed = 0
+        for tid in targets(a.audience, a.audience_value):
+            try:
+                emailed += _send_mail(_owner_emails(tid, critical=a.kind in CRITICAL), a)
+            except Exception:  # noqa: BLE001 — متجر واحد لا يوقف البقية
+                log.exception("announcement email failed for %s", tid)
+        PlatformAnnouncement.objects.filter(pk=a.pk).update(emailed_count=emailed)
+        sent += emailed
+    return sent
 
 
 def withdraw(a: PlatformAnnouncement, now: datetime | None = None) -> None:

@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from core import audit, home, permissions
 from core.models import Tenant, User
+from core.numbering import next_number
 from core.tenancy import platform_context, require_tenant
 from market.follows import audience_allows
 from market.models import MarketAccount, MarketOffer, MarketOrder, MarketProfile
@@ -403,7 +404,7 @@ def submit(*, actor: User, viewer: home.Viewer, body: dict[str, Any]) -> tuple[M
     fees = sorted({str(v["fees_label"]) for v in verified})
     order: MarketOrder = MarketOrder.objects.create(
         tenant_id=me,
-        number=MarketOrder.objects.count() + 1,
+        number=next_number(MarketOrder.objects.all()),
         op_id=op_id,
         kind=kind,
         supplier_tenant_id=sid,

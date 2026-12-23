@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import timedelta
@@ -20,6 +21,7 @@ from typing import Any, Protocol
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import Token
 
@@ -28,6 +30,8 @@ from core.ids import uuid7
 from core.models import ManualVerificationRequest, VerificationCode
 from core.scenario import faults
 from core.tenancy import platform_context
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -153,82 +157,95 @@ class RequestResult:
     sends: int
 
 
+def _phone_sends_today(now: Any) -> int:
+    """ما أُرسل إلى هواتف في آخر 24 ساعة — كل رسالة منها بثمن."""
+    total = (
+        VerificationCode.unscoped.filter(created_at__gt=now - timedelta(days=1))
+        .exclude(identifier__contains="@")
+        .aggregate(n=Sum("sends"))["n"]
+    )
+    return int(total or 0)
+
+
+def _record_failure(record_id: uuid.UUID, before: tuple[int, Any] | None) -> int:
+    """المزوّد رفض: تُعاد عدّادات الإرسال كما كانت، ويزيد عدّاد الفشل على آخر سجل حديث."""
+    now = timezone.now()
+    with platform_context():
+        live = VerificationCode.unscoped.select_for_update().get(id=record_id)
+        if before is not None:
+            live.sends, live.last_sent_at = before
+        else:
+            # لم يُرسل قط: منتهٍ منذ الآن فلا يُقبل تأكيده، والفشل يتراكم على سابقه إن وُجد
+            earlier = (
+                VerificationCode.unscoped.select_for_update()
+                .filter(
+                    identifier=live.identifier,
+                    purpose=live.purpose,
+                    consumed_at__isnull=True,
+                    created_at__gt=now - timedelta(seconds=POLICY.code_ttl_seconds),
+                )
+                .exclude(id=live.id)
+                .order_by("-created_at")
+                .first()
+            )
+            if earlier is not None:
+                live.delete()
+                live = earlier
+            else:
+                live.sends, live.expires_at = 0, now
+        live.send_failures += 1
+        live.save(update_fields=["sends", "last_sent_at", "expires_at", "send_failures"])
+        return int(live.send_failures)
+
+
 def request_code(raw_identifier: str, purpose: str) -> RequestResult:
     """إرسال أول أو إعادة إرسال. لا يكشف وجود الحساب: الرمز يُنشأ للمعرّف أياً كان (رفض R-05).
 
-    الاستثناءات تُرفع بعد المعاملة حتى تبقى عدّادات الإرسال والفشل محفوظة.
+    يُحجز الإرسال في السجل ويُلتزم، ثم يُنادى المزوّد **خارج** المعاملة: كان بطؤه يُمسك قفل الصف
+    واتصال القاعدة طوال المهلة (مراجعة 2026-12-23 م٩)، والحجز قبله يمنع طلبين متزامنين من إرسالين.
     """
     identifier, _ = normalize_identifier(raw_identifier)
     now = timezone.now()
-    failure: Exception | None = None
-    result: RequestResult | None = None
-    with platform_context(), transaction.atomic():
+    before: tuple[int, Any] | None = None
+    with platform_context():
         live = _live(identifier, purpose, now)
         if live is not None:
             since = (now - live.last_sent_at).total_seconds()
             if since < POLICY.resend_after_seconds:
-                failure = ResendTooSoon(int(POLICY.resend_after_seconds - since) + 1)
-            elif live.sends - 1 >= POLICY.max_resends:
-                failure = ResendLimit()
-        if failure is None:
+                raise ResendTooSoon(int(POLICY.resend_after_seconds - since) + 1)
+            if live.sends - 1 >= POLICY.max_resends:
+                raise ResendLimit
+        if "@" not in identifier and _phone_sends_today(now) >= settings.STING_PHONE_CODES_PER_DAY:
+            logger.error("verify: daily phone code ceiling reached")
+            raise ResendLimit
+        if live is None:
             new_id = uuid7()
-            code = _code_for(live.id if live is not None else new_id)
-            try:
-                sender().send(identifier, code)
-            except SendFailed:
-                # عدّاد الفشل يتراكم على آخر سجل حديث ولو لم يُرسل قط (منتهٍ منذ إنشائه)
-                if live is None:
-                    live = (
-                        VerificationCode.unscoped.select_for_update()
-                        .filter(
-                            identifier=identifier,
-                            purpose=purpose,
-                            consumed_at__isnull=True,
-                            created_at__gt=now - timedelta(seconds=POLICY.code_ttl_seconds),
-                        )
-                        .order_by("-created_at")
-                        .first()
-                    )
-                if live is None:
-                    live = VerificationCode.unscoped.create(
-                        id=new_id,
-                        identifier=identifier,
-                        purpose=purpose,
-                        code_hash=make_password(code),
-                        expires_at=now,  # لم يُرسل: منتهٍ منذ الآن فلا يُقبل تأكيده
-                        sends=0,
-                        last_sent_at=now,
-                    )
-                live.send_failures += 1
-                live.save(update_fields=["send_failures"])
-                failure = SendUnavailable(live.send_failures)
-            else:
-                if live is None:
-                    live = VerificationCode.unscoped.create(
-                        id=new_id,
-                        identifier=identifier,
-                        purpose=purpose,
-                        code_hash=make_password(code),
-                        expires_at=now + timedelta(seconds=POLICY.code_ttl_seconds),
-                        last_sent_at=now,
-                    )
-                else:
-                    # الرمز يبقى نفسه عند إعادة الإرسال — «فتصل ثلاثة رموز ويُربك أيّها الصالح» (D26)
-                    live.sends += 1
-                    live.last_sent_at = now
-                    # المرسَل هو المقبول: يطابق التجزئة القائمة، ويصحّح سجلاً أُنشئ قبل الاشتقاق
-                    live.code_hash = make_password(code)
-                    live.save(update_fields=["sends", "last_sent_at", "code_hash"])
-                result = RequestResult(
-                    expires_at=live.expires_at,
-                    resend_after_seconds=POLICY.resend_after_seconds,
-                    resends_left=max(POLICY.max_resends - (live.sends - 1), 0),
-                    sends=live.sends,
-                )
-    if failure is not None:
-        raise failure
-    assert result is not None
-    return result
+            live = VerificationCode.unscoped.create(
+                id=new_id,
+                identifier=identifier,
+                purpose=purpose,
+                code_hash=make_password(_code_for(new_id)),
+                expires_at=now + timedelta(seconds=POLICY.code_ttl_seconds),
+                last_sent_at=now,
+            )
+        else:
+            # الرمز يبقى نفسه عند إعادة الإرسال — «فتصل ثلاثة رموز ويُربك أيّها الصالح» (D26)
+            before = (live.sends, live.last_sent_at)
+            live.sends += 1
+            live.last_sent_at = now
+            # المرسَل هو المقبول: يطابق التجزئة القائمة، ويصحّح سجلاً أُنشئ قبل الاشتقاق
+            live.code_hash = make_password(_code_for(live.id))
+            live.save(update_fields=["sends", "last_sent_at", "code_hash"])
+    try:
+        sender().send(identifier, _code_for(live.id))
+    except SendFailed:
+        raise SendUnavailable(_record_failure(live.id, before)) from None
+    return RequestResult(
+        expires_at=live.expires_at,
+        resend_after_seconds=POLICY.resend_after_seconds,
+        resends_left=max(POLICY.max_resends - (live.sends - 1), 0),
+        sends=live.sends,
+    )
 
 
 def confirm_code(raw_identifier: str, purpose: str, code: str) -> str:

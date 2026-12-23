@@ -144,6 +144,8 @@ class PlatformAnnouncement(models.Model):
     delivered_at = models.DateTimeField(null=True, blank=True)
     delivered_count = models.PositiveIntegerField(default=0)
     emailed_count = models.PositiveIntegerField(default=0)
+    #: متى حُجز إرسال البريد: يُكتب ويُلتزم قبل الإرسال، فدورتان متزامنتان لا ترسلانه مرتين
+    emails_claimed_at = models.DateTimeField(null=True, blank=True)
     created_by_name = models.CharField(max_length=200)
     created_at = models.DateTimeField(auto_now_add=True)
     scheduled_at = models.DateTimeField(null=True, blank=True)
