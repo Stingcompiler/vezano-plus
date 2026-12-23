@@ -10,17 +10,21 @@
 
 from __future__ import annotations
 
-import secrets
+import hashlib
+import hmac
+import uuid
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from typing import Any, Protocol
 
+from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import Token
 
 from core.auth.accounts import normalize_identifier
+from core.ids import uuid7
 from core.models import ManualVerificationRequest, VerificationCode
 from core.scenario import faults
 from core.tenancy import platform_context
@@ -118,6 +122,18 @@ class CodeInvalid(Exception):
         self.attempts_left = attempts_left
 
 
+def _code_for(record_id: uuid.UUID) -> str:
+    """رمز السجل مشتقّ من هويته بمفتاح الخادم: إعادة الإرسال ترسل الرمز نفسه (D26) دون حفظه نصاً.
+
+    كان كل طلب يولّد رمزاً عشوائياً جديداً ويرسله، والمحفوظ تجزئة الأول وحده، فالرمز المُعاد لا
+    يُقبل أبداً (مراجعة 2026-12-23 م١).
+    """
+    digest = hmac.new(
+        settings.SECRET_KEY.encode(), b"verify:" + str(record_id).encode(), hashlib.sha256
+    ).digest()
+    return str(int.from_bytes(digest[:8], "big") % 10**POLICY.code_length).zfill(POLICY.code_length)
+
+
 def _live(identifier: str, purpose: str, now: Any) -> VerificationCode | None:
     return (
         VerificationCode.unscoped.select_for_update()
@@ -155,7 +171,8 @@ def request_code(raw_identifier: str, purpose: str) -> RequestResult:
             elif live.sends - 1 >= POLICY.max_resends:
                 failure = ResendLimit()
         if failure is None:
-            code = "".join(secrets.choice("0123456789") for _ in range(POLICY.code_length))
+            new_id = uuid7()
+            code = _code_for(live.id if live is not None else new_id)
             try:
                 sender().send(identifier, code)
             except SendFailed:
@@ -174,6 +191,7 @@ def request_code(raw_identifier: str, purpose: str) -> RequestResult:
                     )
                 if live is None:
                     live = VerificationCode.unscoped.create(
+                        id=new_id,
                         identifier=identifier,
                         purpose=purpose,
                         code_hash=make_password(code),
@@ -187,6 +205,7 @@ def request_code(raw_identifier: str, purpose: str) -> RequestResult:
             else:
                 if live is None:
                     live = VerificationCode.unscoped.create(
+                        id=new_id,
                         identifier=identifier,
                         purpose=purpose,
                         code_hash=make_password(code),
@@ -197,9 +216,9 @@ def request_code(raw_identifier: str, purpose: str) -> RequestResult:
                     # الرمز يبقى نفسه عند إعادة الإرسال — «فتصل ثلاثة رموز ويُربك أيّها الصالح» (D26)
                     live.sends += 1
                     live.last_sent_at = now
-                    live.save(update_fields=["sends", "last_sent_at"])
-                    if faults.enabled():
-                        _dev_codes.pop((identifier, "*"), None)
+                    # المرسَل هو المقبول: يطابق التجزئة القائمة، ويصحّح سجلاً أُنشئ قبل الاشتقاق
+                    live.code_hash = make_password(code)
+                    live.save(update_fields=["sends", "last_sent_at", "code_hash"])
                 result = RequestResult(
                     expires_at=live.expires_at,
                     resend_after_seconds=POLICY.resend_after_seconds,

@@ -820,6 +820,13 @@ def test_operator_session_survives_reload_8h_cap_and_logout() -> None:
         Session.unscoped.filter(id=sid).update(
             created_at=timezone.now() - timedelta(hours=8, minutes=1)
         )
+    # ولا يمدّده التدوير العام برمز التجديد من جسم الرد (مراجعة 2026-12-23 م٦)
+    r_body = c.post(
+        "/api/auth/refresh",
+        {"refresh": r2.json()["refresh"]},
+        content_type="application/json",
+    )
+    assert r_body.status_code == 401
     r3 = c.post("/api/platform/resume")
     assert r3.status_code == 401 and r3.json()["detail"] == "session_expired"
     # دخول جديد ثم خروج: الجلسة تُلغى في الخادم والـCookie يُمسح

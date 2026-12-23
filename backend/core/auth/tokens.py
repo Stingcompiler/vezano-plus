@@ -44,6 +44,10 @@ def issue_session_tokens(
     return session, refresh
 
 
+#: سقف جلسة المشغّل من الدخول الأصلي (0005 §١٦٨) — يُفرض في كل تدوير، لا في استئناف الـCookie وحده
+OPERATOR_SESSION_HOURS = 8
+
+
 def rotate_refresh(raw_refresh: str) -> RefreshToken:
     """تجديد مدوّر: يُدرج القديم في القائمة السوداء ويُصدر جديداً بنفس المطالبات.
 
@@ -63,6 +67,12 @@ def rotate_refresh(raw_refresh: str) -> RefreshToken:
         user = User.unscoped.get(id=session.user_id)
         if not user.is_active:
             raise exceptions.AuthenticationFailed("user_inactive")
+        # جلسة المشغّل لا تُمدَّد بالتدوير عبر `/api/auth/refresh` العام: كان رمز تجديدها يُدوَّر إلى ما
+        # لا نهاية متجاوزاً السقف المطبَّق في الاستئناف وحده (مراجعة 2026-12-23 م٦)
+        if user.is_platform_staff and user.tenant_id is None:
+            age = timezone.now() - session.created_at
+            if age.total_seconds() >= OPERATOR_SESSION_HOURS * 3600:
+                raise exceptions.AuthenticationFailed("session_expired")
         # check_blacklist تُستدعى في RefreshToken.__init__ — الوصول هنا يعني أنه لم يُحظر قبل القفل؛
         # نعيد الفحص بعد أخذ قفل الجلسة حتى يخسر المتزامن الثاني.
         old.check_blacklist()

@@ -301,6 +301,9 @@ class TestVerificationCode:
             client, "/api/auth/verify/request", {"identifier": PHONE, "purpose": "recover"}
         )
         assert code == 202 and (data["sends"], data["resends_left"]) == (2, 1)
+        # المرسَل في الإعادة هو الرمز نفسه (كان رمزاً جديداً لا يُقبل أبداً — مراجعة 2026-12-23 م١)
+        resent = client.get("/api/scenario/verification-code", {"identifier": PHONE}).json()
+        assert resent["code"] == first
         age()
         code, data = post(
             client, "/api/auth/verify/request", {"identifier": PHONE, "purpose": "recover"}

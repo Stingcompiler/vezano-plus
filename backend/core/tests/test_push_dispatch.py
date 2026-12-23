@@ -43,7 +43,7 @@ def _subscribe(c: dict[str, Any], who: str) -> None:
             tenant_id=c["tenant"].id,
             device_id=c["device_ids"][who],
             user=c["users"][who].id,
-            endpoint=f"https://push.example/{who}",
+            endpoint=f"https://fcm.googleapis.com/fcm/send/{who}",
             endpoint_sha256=who.ljust(64, "0"),
             p256dh="k",
             auth="a",
@@ -73,7 +73,7 @@ def test_sends_once_to_who_can_see_it_without_sensitive_text(
         _subscribe(ctx, who)
     _emit(ctx, owner_only=True, dedupe_key="proof:1")
     assert _dispatch(ctx) == 1
-    assert [s["endpoint"] for s in sent] == ["https://push.example/owner"]
+    assert [s["endpoint"] for s in sent] == ["https://fcm.googleapis.com/fcm/send/owner"]
     # عنوان ثابت للفئة: لا اسم ولا مبلغ، والنقر يفتح الشاشة
     assert sent[0]["title"] == "فيزانو بلص — حسابك" and "45" not in sent[0]["body"]
     assert sent[0]["path"] == "/org/subscription"
@@ -161,8 +161,13 @@ def test_preferences_payload_has_push_and_quiet_hours(ctx: dict[str, Any]) -> No
 def test_operator_browser_subscribes_and_receives_team_notices(sent: Sent) -> None:
     c = Client()
     admin = _operator_headers("push-admin", "هدى — تشغيل")
-    sub = {"endpoint": "https://push.example/op", "p256dh": "k", "auth": "a"}
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/op", "p256dh": "k", "auth": "a"}
     assert c.get("/api/platform/push", headers=admin).json()["subscribed"] is False
+    internal = {**sub, "endpoint": "http://169.254.169.254/latest/meta-data/"}
+    r = c.post(
+        "/api/platform/push/subscribe", internal, content_type="application/json", headers=admin
+    )
+    assert r.status_code == 400
     r = c.post("/api/platform/push/subscribe", sub, content_type="application/json", headers=admin)
     assert r.status_code == 200 and r.json()["subscribed"] is True
     with platform_context():
@@ -182,7 +187,7 @@ def test_operator_browser_subscribes_and_receives_team_notices(sent: Sent) -> No
     from stingops.tests.test_roles import _support_headers
 
     support = _support_headers()
-    sub2 = {**sub, "endpoint": "https://push.example/sup"}
+    sub2 = {**sub, "endpoint": "https://fcm.googleapis.com/fcm/send/sup"}
     r = c.post(
         "/api/platform/push/subscribe", sub2, content_type="application/json", headers=support
     )
@@ -271,5 +276,30 @@ def test_personal_notification_goes_to_its_user_only(
         for_user=ctx["users"]["cashier"].id,
     )
     assert _dispatch(ctx) == 1
-    assert [s["endpoint"] for s in sent] == ["https://push.example/cashier"]
+    assert [s["endpoint"] for s in sent] == ["https://fcm.googleapis.com/fcm/send/cashier"]
     assert sent[0]["title"] == "ردّ على ملاحظتك" and sent[0]["path"] == "/support#feedback"
+
+
+def test_endpoint_must_be_a_known_push_provider() -> None:
+    """مراجعة 2026-12-23 م٢: لا يُقبل عنوان داخلي أو غير https نقطةَ إشعار (SSRF)."""
+    from core.push import is_push_endpoint
+
+    for ok in (
+        "https://fcm.googleapis.com/fcm/send/abc",
+        "https://updates.push.services.mozilla.com/wpush/v2/x",
+        "https://web.push.apple.com/QF",
+        "https://wns2-db5p.notify.windows.com/w/?token=x",
+    ):
+        assert is_push_endpoint(ok), ok
+    for bad in (
+        "http://fcm.googleapis.com/fcm/send/abc",
+        "https://db:5432/",
+        "http://169.254.169.254/latest/meta-data/",
+        "https://api:8000/api/sync/push",
+        "https://fcm.googleapis.com.evil.example/x",
+        "https://evilfcm.googleapis.com.attacker.io/x",
+        "https://fcm.googleapis.com:8443/x",
+        "https://user:pw@fcm.googleapis.com/x",
+        "not a url",
+    ):
+        assert not is_push_endpoint(bad), bad
