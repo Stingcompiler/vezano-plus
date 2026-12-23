@@ -104,6 +104,12 @@ class PullEnvelopeSerializer(serializers.Serializer[dict[str, Any]]):
     request_id = serializers.CharField(max_length=128)
     cursors = serializers.ListField(child=serializers.DictField(), required=False, allow_empty=True)
     limit = serializers.IntegerField(required=False, min_value=1)
+    #: مجموعات الكيانات المطلوبة (`sales`، `inventory`…) — تضيّق المسموح؛ غيابها كل المسموح
+    groups = serializers.ListField(
+        child=serializers.CharField(max_length=32), required=False, allow_empty=True
+    )
+    #: أول سحب في الجيل: يبدأ من أول عملية استُلمت خلال هذه الأيام بدل بداية المنشأة
+    window_days = serializers.IntegerField(required=False, min_value=1, max_value=366)
 
 
 class PullView(APIView):

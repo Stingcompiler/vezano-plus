@@ -15176,6 +15176,18 @@
           "limit": {
             "type": "integer",
             "minimum": 1
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "window_days": {
+            "type": "integer",
+            "maximum": 366,
+            "minimum": 1
           }
         },
         "required": ["protocol_version", "request_id", "sync_epoch"]

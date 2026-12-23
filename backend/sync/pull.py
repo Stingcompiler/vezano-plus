@@ -14,9 +14,11 @@ import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
 from django.db import InternalError, connection, transaction
+from django.utils import timezone
 
 from core.tenancy import require_tenant
 from sync.counter import ensure_state
@@ -88,6 +90,21 @@ def _parse_cursors(raw: Any, allowed: list[CursorKey]) -> dict[CursorKey, int]:
     return out
 
 
+def _window_floor(tenant_id: uuid.UUID, days: int, counter: int) -> int:
+    """آخر رقم قبل النافذة، على حدّ عملية كاملة: ما بعده يبدأ بأول عضو من أول عملية استُلمت فيها.
+
+    الاستلام تحت قفل المستأجر فوقته يتبع ترتيب الأرقام؛ وبلا عملية في النافذة يبدأ من العدّاد."""
+    first = (
+        Operation.unscoped.filter(
+            tenant_id=tenant_id, received_at__gte=timezone.now() - timedelta(days=days)
+        )
+        .order_by("server_seq")
+        .values_list("server_seq", flat=True)
+        .first()
+    )
+    return counter if first is None else first - 1
+
+
 def _manifest(tenant_id: uuid.UUID, device_id: uuid.UUID, branch_ids: list[str]) -> AccessManifest:
     """يُصدر قائمة وصول جديدة إن تغيّرت فروع الجهاز؛ وإلا يعيد الحالية."""
     latest = (
@@ -120,11 +137,20 @@ def pull(*, device_id: uuid.UUID, branch_ids: list[str], envelope: Mapping[str, 
         int(envelope.get("limit", DEFAULT_PAGE_LIMIT) or DEFAULT_PAGE_LIMIT), MAX_PAGE_LIMIT
     )
     allowed = readable_keys(branch_ids=branch_ids)
+    # المجموعات المطلوبة تضيّق المسموح ولا توسّعه؛ «الجزء المخوَّل» من كل عملية يُحسب منها أيضاً
+    # فتبقى شهادة الاكتمال صحيحة لما طُلب (docs/device-data-sync.md §٢.١)
+    groups = envelope.get("groups")
+    if groups:
+        allowed = [k for k in allowed if k.entity_group in groups]
     cursors = _parse_cursors(envelope.get("cursors"), allowed)
     page = PullPage(PROTOCOL_VERSION, state.sync_epoch, str(envelope.get("request_id", "")))
 
     # معاملة قراءة واحدة بعزل REPEATABLE READ: الفهرس والمحتوى من لقطة واحدة (§٨.٧)
     with repeatable_read():
+        window_days = envelope.get("window_days")
+        if window_days:
+            floor = _window_floor(tenant_id, int(window_days), state.sync_counter)
+            cursors = {k: max(v, floor) if k.scope == "branch" else v for k, v in cursors.items()}
         manifest = _manifest(tenant_id, device_id, branch_ids)
         page.access_manifest_version = str(manifest.version)
 

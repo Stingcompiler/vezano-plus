@@ -241,7 +241,9 @@ def test_duplicate_pair_detected_and_reversed_as_separate_document(ctx: dict[str
         assert rev.kind == "duplicate" and rev.reason == "تكرار"
         # الأصل والملغاة كلاهما مقروء
         assert Sale.objects.filter(id__in=[first_id, second_id]).count() == 2
-        assert SyncLog.unscoped.filter(entity="sales.SaleReversal", entity_id=rev.id).exists()
+        assert SyncLog.unscoped.filter(
+            entity="sales.SaleReversal", entity_id=rev.id, scope_id=str(rev.branch_id)
+        ).exists()
         # الآثار: المخزون يعود +1، النقد 40 يخرج من الدرج، الذمّة 60 تسقط
         assert catalog_services.branch_balances(ctx["branch"].id) == {ITEM: str(-1000 * 2 - 2000)}
         assert shift_services.cash_totals(shift).cash_sales_minor == 10000 + 10000 + 10000

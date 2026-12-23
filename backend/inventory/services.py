@@ -473,7 +473,9 @@ def create_opening(
             )
         if approve:
             _post_opening(opening)
-        log_reference(require_tenant(), "inventory.StockOpening", opening.id)
+        log_reference(
+            require_tenant(), "inventory.StockOpening", opening.id, branch_id=opening.branch_id
+        )
     return opening
 
 
@@ -522,7 +524,9 @@ def approve_opening(opening: Any, *, actor: Any) -> Any:
             update_fields=["status", "approved_by_user_id", "approved_by_name", "approved_at"]
         )
         _post_opening(opening)
-        log_reference(require_tenant(), "inventory.StockOpening", opening.id)
+        log_reference(
+            require_tenant(), "inventory.StockOpening", opening.id, branch_id=opening.branch_id
+        )
     return opening
 
 
@@ -790,7 +794,9 @@ def adjust_session(session: Any, *, reasons: Mapping[str, str], actor: Any) -> A
             )
         session.status = "adjusted"
         session.save(update_fields=["status"])
-        log_reference(require_tenant(), "inventory.StockAdjustment", adj.id)
+        log_reference(
+            require_tenant(), "inventory.StockAdjustment", adj.id, branch_id=adj.branch_id
+        )
     return adj
 
 
@@ -928,7 +934,7 @@ def record_damage(
                 source_id=rec.id,
                 occurred_at=rec.occurred_at,
             )
-        log_reference(require_tenant(), "inventory.DamageRecord", rec.id)
+        log_reference(require_tenant(), "inventory.DamageRecord", rec.id, branch_id=rec.branch_id)
     return rec
 
 
@@ -1068,7 +1074,7 @@ def quarantine_action(
                 note=reason.strip(),
                 occurred_at=rec.occurred_at,
             )
-        log_reference(require_tenant(), "inventory.DamageRecord", rec.id)
+        log_reference(require_tenant(), "inventory.DamageRecord", rec.id, branch_id=rec.branch_id)
     return rec
 
 
@@ -1262,7 +1268,7 @@ def cancel_transfer(t: Any, *, actor: Any) -> Any:
         t.cancelled_at = timezone.now()
         t.cancelled_by_name = actor.display_name
         t.save(update_fields=["status", "cancelled_at", "cancelled_by_name"])
-        log_reference(require_tenant(), "inventory.StockTransfer", t.id)
+        log_reference(require_tenant(), "inventory.StockTransfer", t.id, branch_id=t.branch_from_id)
     return t
 
 
@@ -1327,7 +1333,9 @@ def settle_transfer(t: Any, *, outcome: str, reason: str, actor: Any) -> Any:
                     decided_by_user_id=actor.id,
                     decided_by_name=actor.display_name,
                 )
-                log_reference(require_tenant(), "inventory.DamageRecord", rec.id)
+                log_reference(
+                    require_tenant(), "inventory.DamageRecord", rec.id, branch_id=rec.branch_id
+                )
             ln.settled_base_milli += rest
             ln.save(update_fields=["settled_base_milli"])
         t.settlement = outcome
@@ -1344,7 +1352,7 @@ def settle_transfer(t: Any, *, outcome: str, reason: str, actor: Any) -> Any:
                 "status",
             ]
         )
-        log_reference(require_tenant(), "inventory.StockTransfer", t.id)
+        log_reference(require_tenant(), "inventory.StockTransfer", t.id, branch_id=t.branch_from_id)
     from core import audit
 
     audit.record(
