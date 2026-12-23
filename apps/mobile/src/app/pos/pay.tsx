@@ -194,6 +194,11 @@ export default function Pay() {
         value={editing ? (manual[editing] ?? "") : received}
         onChange={(v) => (editing ? setManual({ ...manual, [editing]: v }) : setReceived(v))}
       />
+      {sale.saveError ? (
+        <StateView state="server_error" title={tx(T, "لم يُحفظ البيع")}>
+          <AppText variant="secondary">{tx(T, "تعذّر الحفظ. أعد المحاولة.")}</AppText>
+        </StateView>
+      ) : null}
       <View style={{ marginTop: SPACE["3"] }}>
         <Button
           label={`${tx(T, "حفظ البيع —")} ${formatMinorShort(total.toString())} ${tx(T, "ج.س")}`}

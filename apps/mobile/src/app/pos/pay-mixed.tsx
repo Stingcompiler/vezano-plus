@@ -213,6 +213,11 @@ export default function PayMixed() {
       <AppText variant="note" muted style={{ marginVertical: SPACE["2"] }}>
         {tx(T, "الأجزاء الثلاثة تُحفظ معاً أو لا تُحفظ.")}
       </AppText>
+      {sale.saveError ? (
+        <StateView state="server_error" title={tx(T, "لم يُحفظ البيع")}>
+          <AppText variant="secondary">{tx(T, "تعذّر الحفظ. أعد المحاولة.")}</AppText>
+        </StateView>
+      ) : null}
       <Button
         label={`${tx(T, "حفظ البيع —")} ${formatMinorShort(total.toString())} ${tx(T, "ج.س")}`}
         financial
