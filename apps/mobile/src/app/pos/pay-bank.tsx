@@ -11,6 +11,7 @@ import {
   SPACE,
   TextField,
   ThemedText as Text,
+  StateView,
 } from "@sting/ui-native";
 import { useState } from "react";
 
@@ -130,6 +131,11 @@ export default function PayBank() {
           ? `${tx(T, "العميل")} ${party.name} ${tx(T, "· إن لم يصل التحويل يُضاف المبلغ إلى ذمّته.")}`
           : tx(T, "بلا عميل مسمّى: إن لم يصل التحويل يبقى المبلغ غير محصَّل.")}
       </AppText>
+      {sale.saveError ? (
+        <StateView state="server_error" title={tx(T, "لم يُحفظ البيع")}>
+          <AppText variant="secondary">{tx(T, "تعذّر الحفظ. أعد المحاولة.")}</AppText>
+        </StateView>
+      ) : null}
       <Button
         label={`${tx(T, "حفظ البيع —")} ${formatMinorShort(total.toString())} ${tx(T, "ج.س")}`}
         financial

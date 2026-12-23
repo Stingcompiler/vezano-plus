@@ -325,6 +325,50 @@ test.describe("POS-05", () => {
     });
   });
 
+  test("فشل الحفظ المحلي يُقال ويعيد الزر، والإعادة تحفظ بيعاً واحداً (مراجعة 2026-12-23 م٤)", async ({
+    page,
+  }) => {
+    await seed(page);
+    await acceptPush(page, []);
+    await login(page);
+    await expect(page.locator('[data-screen="POS-05"][data-state="ready"]')).toBeVisible();
+    // كل كتابة ترفضها القاعدة ما دام المفتاح مرفوعاً، كما يفعل المتصفح عند امتلاء الحصة
+    await page.evaluate(() => {
+      const w = window as unknown as { __failWrites?: boolean };
+      w.__failWrites = true;
+      for (const m of ["put", "add"] as const) {
+        // eslint-disable-next-line @typescript-eslint/unbound-method -- يُستدعى بـapply على الكائن نفسه
+        const orig = IDBObjectStore.prototype[m];
+        IDBObjectStore.prototype[m] = function (
+          this: IDBObjectStore,
+          ...args: Parameters<typeof orig>
+        ) {
+          if (w.__failWrites) throw new DOMException("quota", "QuotaExceededError");
+          return orig.apply(this, args);
+        } as typeof orig;
+      }
+    });
+    await page.getByRole("button", { name: "مبلغ مضبوط" }).click();
+    await page.getByRole("button", { name: /حفظ البيع/ }).click();
+    const screen = page.locator('[data-screen="POS-05"]');
+    await expect(screen).toContainText("لم يُحفظ البيع");
+    await expect(screen).toContainText("تعذّر الحفظ. أعد المحاولة.");
+    await expect(page.getByRole("button", { name: /حفظ البيع/ })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await page.evaluate(() => {
+      (window as unknown as { __failWrites?: boolean }).__failWrites = false;
+    });
+    expect((await readLocal(page)).sales).toHaveLength(0);
+    await page.getByRole("button", { name: /حفظ البيع/ }).click();
+    await expect(page.locator('[data-screen="POS-05"][data-state="success"]')).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(screen).not.toContainText("لم يُحفظ البيع");
+    expect((await readLocal(page)).sales).toHaveLength(1);
+  });
+
   test("saved_local: بلا اتصال — «محفوظ على هذا الجهاز — يُرفع عند الاتصال»، الباقي أكبر رقم", async ({
     page,
     context,

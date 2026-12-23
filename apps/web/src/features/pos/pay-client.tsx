@@ -37,6 +37,7 @@ import { hhmm } from "@/features/home/format";
 import { type ShiftContext, readShiftContext } from "@/features/shifts/context";
 import { api } from "@/lib/api";
 import { useApp } from "@/lib/app-context";
+import { storageLow } from "@/lib/diagnostics";
 import { useOnline } from "@/lib/online";
 import { getStorage } from "@/lib/storage";
 import { pushPending } from "@/lib/sync";
@@ -85,6 +86,9 @@ export function PayClient() {
   const [phase, setPhase] = useState<"idle" | "saving" | "saved">("idle");
   const [sale, setSale] = useState<LocalSale | null>(null);
   const [synced, setSynced] = useState(false);
+  // فشل الحفظ المحلي يعيد الشاشة جاهزة مع رسالة (مراجعة 2026-12-23 م٤) — كان `finally` يضعها
+  // «محفوظة» بلا بيع، فلا نجاح ولا زرّ.
+  const [saveError, setSaveError] = useState(false);
   const [manual, setManual] = useState<Record<string, string>>({});
   const [priceMode, setPriceMode] = useState<Record<string, PriceMode>>({});
   const ids = useRef<{
@@ -170,7 +174,14 @@ export function PayClient() {
   const save = async () => {
     if (!draft || !shift || !ctx || phase !== "idle") return;
     if (unresolved.length || receivedMinor === null || receivedMinor < total) return;
+    // «نمنع قبل الحفظ لا بعده» (SYS-04) — كان النقد وحده يتخطّى فحص المساحة
+    if (await storageLow()) {
+      router.push("/sync/storage?blocked=sale");
+      return;
+    }
     setPhase("saving");
+    setSaveError(false);
+    let saved: LocalSale;
     try {
       if (!ids.current)
         ids.current = {
@@ -183,7 +194,7 @@ export function PayClient() {
       const storage = getStorage();
       // الصنف المتخطّى يُحذف من السلة؛ السعر اليدوي يُثبَّت على السطر باسم من أدخله
       await writeCartDraft(storage, { ...draft, lines: effectiveLines });
-      const { sale: saved } = await saveSaleLocally(storage, {
+      ({ sale: saved } = await saveSaleLocally(storage, {
         operationId: ids.current.operationId,
         saleId: ids.current.saleId,
         draft: { ...draft, lines: effectiveLines },
@@ -205,7 +216,14 @@ export function PayClient() {
         businessDate: shift.business_date || today(),
         occurredAt: new Date().toISOString(),
         memberIds: { lines: ids.current.lines, movements: ids.current.movements },
-      });
+      }));
+    } catch (e) {
+      console.error("sale_save_failed", e);
+      setSaveError(true);
+      setPhase("idle");
+      return;
+    }
+    try {
       setSale(saved);
       // «واعتماده سعراً للصنف» — للمالك: سطر سعر في بطاقة الصنف (CAT-04) بعد الحفظ وعند الاتصال
       if (online) {
@@ -447,6 +465,11 @@ export function PayClient() {
                     {change === null ? "—" : formatMinor(changeShown.toString())}
                   </span>
                 </div>
+                {saveError ? (
+                  <Notice kind="error" title="لم يُحفظ البيع">
+                    <p>تعذّر الحفظ. أعد المحاولة.</p>
+                  </Notice>
+                ) : null}
                 <div className="cat-form__actions">
                   <Button
                     financial
