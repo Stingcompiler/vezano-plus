@@ -1,5 +1,10 @@
-import type { createApiClient } from "@sting/app-core";
-import { putLocalItem, refreshLocalItems, type ServerItemsPage } from "@sting/sync-core";
+import { countPending, type createApiClient } from "@sting/app-core";
+import {
+  putLocalItem,
+  refreshLocalItems,
+  refreshLocalParties,
+  type ServerItemsPage,
+} from "@sting/sync-core";
 
 import { getStorage } from "@/lib/storage";
 
@@ -39,4 +44,28 @@ export async function keepLocalItem(card: { readonly id: string }): Promise<void
   } catch {
     /* يلحق به التحديث الدوري */
   }
+}
+
+/**
+ * الأطراف وأرصدتها إلى نسخة الجهاز (مراجعة 2026-12-23 م٧) — نظير الويب — مرة كل عشر دقائق على الأكثر وبلا معلّق.
+ */
+export async function refreshParties(
+  api: ReturnType<typeof createApiClient>,
+): Promise<number | null> {
+  const storage = await getStorage();
+  return refreshLocalParties(
+    storage,
+    async (kind) => {
+      try {
+        const { data, response } = await api.GET("/api/parties/list", {
+          params: { query: { kind } },
+        });
+        if (response.status === 403) return "denied";
+        return response.ok && data ? data : null;
+      } catch {
+        return null;
+      }
+    },
+    async () => (await countPending(storage)) === 0,
+  );
 }

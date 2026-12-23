@@ -12,6 +12,7 @@
 import { useEffect, useRef } from "react";
 
 import { useApp } from "@/lib/app-context";
+import { refreshCatalog, refreshParties } from "@/lib/catalog-refresh";
 import { hasLocalSetup } from "@/lib/device-setup";
 import { renewDeviceSession, setDeviceAdopter, setSessionAccess } from "@/lib/device-session";
 import { countPending, pushPending } from "@/lib/sync";
@@ -55,6 +56,11 @@ export function BackgroundSync() {
       busy = true;
       try {
         if ((await countPending()) > 0) await pushPending();
+        // نسخة الجهاز من الكتالوج والأرصدة: كانت لا تُحدَّث إلا بفتح شاشاتها (مراجعة 2026-12-23 م٧)
+        if (await hasLocalSetup()) {
+          await refreshCatalog();
+          await refreshParties();
+        }
       } catch {
         /* الشبكة سقطت أثناء المحاولة — الدورة التالية تعيد */
       } finally {
