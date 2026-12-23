@@ -20,9 +20,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, OperationalError, transaction
 
-from core.tenancy import require_tenant
+from core.tenancy import require_tenant, tenant_context
 from sync.appliers import BusinessConflict, apply_member
 from sync.canonical import HASH_VERSION, CanonicalError, content_hash, members_hash
 from sync.counter import EpochMismatch, lock_and_reserve
@@ -296,7 +296,7 @@ def _quarantine(
         op_uuid = uuid.UUID(str(op_id))
     except (ValueError, TypeError):
         op_uuid = uuid.UUID(int=0)
-    with transaction.atomic():
+    with tenant_context(tenant_id):
         QuarantinedOperation.unscoped.create(
             tenant_id=tenant_id,
             operation_id=op_uuid,
@@ -349,13 +349,17 @@ def _commit_operation(
 ) -> OperationResult:
     """معاملة واحدة للعملية: قفل المستأجر → فحص التكرار → حجز الأرقام → إدراج → COMMIT → ACK.
 
+    السياق يُفتح هنا لا حول النقل كله: كان النقل بمئات العمليات معاملة واحدة تقفل كل أجهزة
+    المستأجر حتى آخره، وتضيع كلها إن انتهت مهلة الطلب (مراجعة 2026-12-23 م٨).
+
     القفل يسبق فحص التكرار عمداً: إعادة النقل نفسه من مسارين متزامنين (بند ١٠) تجد الأول ملتزماً
     فتعود duplicate، لا تصطدم بقيد التفرد فتُرفض. لا يُحجز رقم للمكرر (الحجز بعد الفحص).
     """
     try:
-        return _commit_operation_tx(
-            tenant_id, device_id, actor_user_id, op, expected_epoch, scope_id
-        )
+        with tenant_context(tenant_id):
+            return _commit_operation_tx(
+                tenant_id, device_id, actor_user_id, op, expected_epoch, scope_id
+            )
     except BusinessConflict as e:
         # تراجعت المعاملة كلها؛ يُحجر الأصل بسببه (بند ٤)
         return OperationResult(str(op.operation_id), "conflicted", e.code, e.detail)
@@ -388,7 +392,7 @@ def _commit_operation_tx(
             return OperationResult(str(op.operation_id), "conflicted", "member_already_owned")
         # صلاحية دور المنفّذ في فرع الجهاز لحظة التنفيذ (0005 §٢٩٧): التجاوز يُقبل ويُوسم، وعمل
         # المعطَّل بعد تعطيله يرفع BusinessConflict فيُحجر
-        gov = govern(tenant_id, scope_id, actor_user_id, op)
+        gov = govern(tenant_id, scope_id, actor_user_id, op, device_id)
         state, first_seq = lock_and_reserve(
             tenant_id, len(op.members), expected_epoch=expected_epoch
         )
@@ -448,28 +452,33 @@ def push(
     actor_user_id: uuid.UUID,
     envelope: Mapping[str, Any],
     branch_id: str = "",
+    tenant_id: uuid.UUID | None = None,
 ) -> PushResponse:
-    """يعالج نقلاً كاملاً. يُستدعى داخل سياق مستأجر مصادَق عليه؛ المستأجر من السياق لا من الحمولة.
+    """يعالج نقلاً كاملاً. المستأجر من المصادقة (`tenant_id`) أو من السياق القائم، لا من الحمولة.
 
+    بـ`tenant_id` وبلا سياق خارجي تُلتزم كل عملية بمعاملتها. داخل سياق قائم (الاختبار والعرض) تصير
+    المعاملات نقاط حفظ والالتزام عند خروجه.
     `branch_id` فرع الجهاز الناقل (من المصادقة): يحدد `scope_id` للكيانات الفرعية في sync_log.
     """
-    tenant_id = require_tenant()
+    tenant_id = tenant_id or require_tenant()
     if not branch_id:
         # منادٍ لم يمرّر الفرع: يُشتق من الجهاز نفسه، فلا يُفهرَس كيان فرعي بمفتاح فارغ لا يقرؤه
         # سحب، ولا يسقط فحص الفرع (مراجعة 2026-11-10 ع-٥)
         from core.models import Device
 
-        own = Device.unscoped.filter(tenant_id=tenant_id, id=device_id).values_list(
-            "branch_id", flat=True
-        )
-        branch_id = str(own.first() or "")
+        with tenant_context(tenant_id):
+            own = Device.unscoped.filter(tenant_id=tenant_id, id=device_id).values_list(
+                "branch_id", flat=True
+            )
+            branch_id = str(own.first() or "")
     if envelope.get("protocol_version") != PROTOCOL_VERSION:
         raise PushError("protocol_version_unsupported", str(envelope.get("protocol_version")))
     request_id = str(envelope.get("request_id", ""))
     epoch = str(envelope.get("sync_epoch", ""))
     from sync.counter import ensure_state
 
-    state = ensure_state(tenant_id)
+    with tenant_context(tenant_id):
+        state = ensure_state(tenant_id)
     if epoch != state.sync_epoch:
         # الجيل القديم لا يُقبل ولا يُطبَّق (§٨.١٢) — الجهاز ينتقل إلى مسار إعادة التهيئة
         raise PushError("epoch_mismatch", state.sync_epoch)
@@ -533,11 +542,12 @@ def push(
             )
             failed_now.add(op.operation_id)
             continue
-        unmet = [
-            d
-            for d in op.dependencies
-            if not _dependency_satisfied(tenant_id, d, accepted_now, entities_now)
-        ]
+        with tenant_context(tenant_id):
+            unmet = [
+                d
+                for d in op.dependencies
+                if not _dependency_satisfied(tenant_id, d, accepted_now, entities_now)
+            ]
         if unmet:
             results[op.operation_id] = OperationResult(
                 str(op.operation_id), "pending_dependency", "dependency_unconfirmed", str(unmet[0])
@@ -547,6 +557,10 @@ def push(
             result = _commit_operation(tenant_id, device_id, actor_user_id, op, epoch, branch_id)
         except EpochMismatch as e:
             raise PushError("epoch_mismatch", e.expected) from e
+        except OperationalError:
+            # قفل متبادل أو اتصال سقط: عابر لا عيب في العملية — يخرج 500 فيعيد الجهاز النقل، وما
+            # التُزم قبلها يعود duplicate
+            raise
         except DatabaseError as e:
             # فشل الالتزام (قيد مؤجل مثلاً): تراجعت المعاملة؛ يُسجَّل رفضاً بأصله (بند ٩)
             _quarantine(tenant_id, device_id, op.raw, "rejected", "commit_failed", str(e)[:500])
@@ -581,7 +595,8 @@ def push(
     known = {r.operation_id for r in ordered_results}
     ordered_results.extend(r for r in results.values() if r.operation_id not in known)
 
-    state.refresh_from_db()
+    with tenant_context(tenant_id):
+        state.refresh_from_db()
     return PushResponse(
         PROTOCOL_VERSION, state.sync_epoch, request_id, ordered_results, str(state.sync_counter)
     )

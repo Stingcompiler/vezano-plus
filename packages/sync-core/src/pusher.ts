@@ -28,6 +28,11 @@ export interface PushOnceOptions {
   readonly syncEpoch: string;
   readonly requestId: string;
   readonly maxOperations?: number;
+  /**
+   * عمليات قال الخادم في هذه الجولة إنها تنتظر أباً لم يصله: تُتخطّى فلا تملأ الدفعة وتحبس ما
+   * بعدها، ولا تُعاد في الجولة نفسها. تُجرَّب من جديد في الدورة التالية (مراجعة 2026-12-23 م١٨).
+   */
+  readonly skip?: ReadonlySet<string>;
   readonly retry?: RetryPolicy;
   readonly random?: () => number;
 }
@@ -40,6 +45,8 @@ export type PushOnceOutcome =
       readonly conflicted: number;
       readonly quarantined: number;
       readonly waiting: number;
+      /** ما بقي `pending_dependency` في هذا النقل */
+      readonly waitingIds: readonly string[];
     }
   | {
       readonly kind: "retry";
@@ -59,9 +66,13 @@ function appended(raw: string | null, entry: AttemptEntry): string {
   return JSON.stringify(list.slice(-MAX_LOG));
 }
 
-async function collectBatch(storage: StoragePort, max: number): Promise<StoredOperation[]> {
+async function collectBatch(
+  storage: StoragePort,
+  max: number,
+  skip: ReadonlySet<string>,
+): Promise<StoredOperation[]> {
   return storage.read(async (tx) => {
-    const local = await tx.listOperationsByState("local");
+    const local = (await tx.listOperationsByState("local")).filter((o) => !skip.has(o.operationId));
     const chosen = new Map<string, StoredOperation>();
     for (const op of local.slice(0, max)) chosen.set(op.operationId, op);
     // بند ٦: أب غير مؤكد يُرفق كاملاً في النقل نفسه
@@ -181,7 +192,7 @@ export async function pushOnce(
   storage: StoragePort,
   options: PushOnceOptions,
 ): Promise<PushOnceOutcome> {
-  const batch = await collectBatch(storage, options.maxOperations ?? 50);
+  const batch = await collectBatch(storage, options.maxOperations ?? 50, options.skip ?? new Set());
   if (batch.length === 0) return { kind: "idle" };
   const now = () => new Date().toISOString();
   await storage.transaction(async (tx) => {
@@ -282,5 +293,8 @@ export async function pushOnce(
       else if (current?.state === "pending") await tx.putOperation({ ...current, state: "local" });
     }
   });
-  return { kind: "applied", ...counts };
+  const waitingIds = outcome.response.results
+    .filter((r) => r.status === "pending_dependency")
+    .map((r) => r.operation_id);
+  return { kind: "applied", ...counts, waitingIds };
 }
