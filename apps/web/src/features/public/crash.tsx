@@ -13,17 +13,17 @@ import "@/features/acc/acc.css";
  * شاشات أخرى. الدفتر والمعلّق في تخزين الجهاز لا في الشاشة، فالإعادة لا تفقد شيئاً —
  * وهي تحميل كامل: إعادة الرسم وحدها تقرأ الردّ الفاسد نفسه من ذاكرة الاستعلامات فتسقط ثانية.
  */
-export function Crash({ error }: { error: Error }) {
+export function Crash({ error, app = "web" }: { error: unknown; app?: "web" | "desktop" }) {
   useEffect(() => {
     sendClientError(
       apiBaseUrl(),
       clientErrorReport(error, {
-        app: "web",
+        app,
         version: process.env.NEXT_PUBLIC_APP_VERSION ?? "dev",
         path: window.location.pathname,
       }),
     );
-  }, [error]);
+  }, [app, error]);
   return (
     <main className="acc-crash" data-crash="">
       <Notice kind="error" title="تعذّر التحميل. أعد المحاولة.">

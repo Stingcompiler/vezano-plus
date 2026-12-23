@@ -16,7 +16,8 @@ test("شاشة سقطت: إعادة ومخرج وبلاغ بلا معاملات 
   await expect(crash).toContainText("تعذّر التحميل. أعد المحاولة.");
   await expect(crash.getByRole("button", { name: "الصفحة الرئيسية" })).toBeVisible();
   await expect.poll(() => reports.length).toBeGreaterThan(0);
-  expect(reports[0]).toMatchObject({ app: "web", path: "/status" });
+  expect(reports[0]).toMatchObject({ path: "/status" });
+  expect(["web", "desktop"]).toContain(reports[0]?.app); // المواصفة نفسها تعمل على بناء الحاسوب
   broken = false;
   await crash.getByRole("button", { name: "أعد المحاولة" }).click();
   await expect(page.locator("[data-crash]")).toHaveCount(0);
