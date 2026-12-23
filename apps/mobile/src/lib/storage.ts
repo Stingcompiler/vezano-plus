@@ -62,8 +62,13 @@ function index(): Promise<Index> {
   return indexLoading;
 }
 
+/** الاتصالات المفتوحة لكل ملف: النظام يرفض حذف ملف مفتوح، فتُغلق كلها قبل المحو. */
+const connections = new Map<string, SQLite.SQLiteDatabase[]>();
+
 async function openFile(file: string): Promise<StoragePort> {
+  await wiping;
   const db = await SQLite.openDatabaseAsync(file, { useNewConnection: true });
+  connections.set(file, [...(connections.get(file) ?? []), db]);
   const driver: SqliteDriver = {
     exec: (sql) => db.execAsync(sql),
     run: async (sql, params) => {
@@ -76,6 +81,8 @@ async function openFile(file: string): Promise<StoragePort> {
 }
 
 let opening: Promise<StoragePort> | null = null;
+/** محو جارٍ: لا يُفتح ملف بين إغلاقه وحذفه */
+let wiping: Promise<void> | null = null;
 let injected: StoragePort | null = null;
 
 export function getStorage(): Promise<StoragePort> {
@@ -122,18 +129,29 @@ export async function openTenantStorage(tenantId: string): Promise<void> {
 
 /**
  * يمحو ملف المنشأة النشطة من الهاتف — المحو عن بُعد (SYS-07): المالك أقرّ فقد المعلّق، فلا يبقى
- * على الهاتف المفقود دفتر ولا عملاء. اسم الملف يعود حرّاً لمن يُجهَّز بعده.
+ * على الهاتف المفقود دفتر ولا عملاء. اسم الملف يعود حرّاً لمن يُجهَّز بعده — **بعد نجاح الحذف وحده**:
+ * كان الحذف يفشل لأن الملف مفتوح ويُحرَّر اسمه رغم ذلك، فيبقى الدفتر وتفتحه المنشأة التالية
+ * (مراجعة 2026-12-23 م١٠). الفشل يصعد إلى المنادي: الجهاز يبقى مسجَّلاً فتعيد دورة الرفع المحاولة.
  */
 export async function wipeLocalStorage(): Promise<void> {
   if (injected) return;
   const store = await index();
   const name = activeDatabase(store);
+  const file = fileFor(name);
+  // يضمن وجود الملف (الحذف يرفض ملفاً غير موجود)؛ ملف تالف لا يُفتح يُحذف كما هو
+  await getStorage().catch(() => undefined);
+  let done = () => {};
+  wiping = new Promise((resolve) => (done = resolve));
   opening = null;
   try {
-    await SQLite.deleteDatabaseAsync(fileFor(name));
-  } finally {
+    for (const db of connections.get(file) ?? []) await db.closeAsync().catch(() => undefined);
+    connections.delete(file);
+    await SQLite.deleteDatabaseAsync(file);
     releaseDatabase(store, name);
     await store.persist();
+  } finally {
+    wiping = null;
+    done();
   }
 }
 
@@ -141,4 +159,5 @@ export function setStorageForTests(storage: StoragePort | null): void {
   injected = storage;
   opening = null;
   indexLoading = null;
+  connections.clear();
 }

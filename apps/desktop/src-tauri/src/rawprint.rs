@@ -3,7 +3,7 @@
 //! الشبكية. البتّات نفسها التي يبنيها الويب لطابعات البلوتوث (raster من lib/print/raster.ts).
 
 use std::io::Write;
-use std::net::{SocketAddr, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::time::Duration;
 
 /// يطبع على طابعة يعرفها النظام باسمها.
@@ -22,17 +22,41 @@ pub async fn print_network(address: String, bytes: Vec<u8>) -> Result<(), String
         .map_err(|e| e.to_string())?
 }
 
+/// طابعة على شبكة المحل وحدها، وعلى منافذ الطباعة الخام: أمر الطباعة لا يكون باباً للاتصال بأي خادم
+/// من جهاز المحل (مراجعة 2026-12-23 م١٢).
+fn is_shop_printer(addr: &SocketAddr) -> bool {
+    let local = match addr.ip() {
+        IpAddr::V4(ip) => ip.is_private() || ip.is_link_local() || ip.is_loopback(),
+        IpAddr::V6(ip) => {
+            let head = ip.segments()[0];
+            ip.is_loopback() || (head & 0xfe00) == 0xfc00 || (head & 0xffc0) == 0xfe80
+        }
+    };
+    local && (9100..=9109).contains(&addr.port())
+}
+
 pub fn send_to_network(address: &str, bytes: &[u8]) -> Result<(), String> {
+    let addr = parse_address(address)?;
+    if !is_shop_printer(&addr) {
+        return Err("عنوان غير صالح".to_string());
+    }
+    send_to(&addr, bytes)
+}
+
+fn parse_address(address: &str) -> Result<SocketAddr, String> {
     let with_port = if address.contains(':') {
         address.to_string()
     } else {
         format!("{address}:9100")
     };
-    let addr: SocketAddr = with_port
+    with_port
         .parse()
-        .map_err(|_| "عنوان غير صالح".to_string())?;
+        .map_err(|_| "عنوان غير صالح".to_string())
+}
+
+fn send_to(addr: &SocketAddr, bytes: &[u8]) -> Result<(), String> {
     let mut s =
-        TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| e.to_string())?;
+        TcpStream::connect_timeout(addr, Duration::from_secs(4)).map_err(|e| e.to_string())?;
     s.set_write_timeout(Some(Duration::from_secs(10)))
         .map_err(|e| e.to_string())?;
     s.write_all(bytes).map_err(|e| e.to_string())
@@ -123,8 +147,15 @@ mod tests {
             s.read_to_end(&mut buf).unwrap();
             buf
         });
-        send_to_network(&addr.to_string(), &[0x1b, 0x40, 0x41]).unwrap();
+        send_to(&addr, &[0x1b, 0x40, 0x41]).unwrap();
         assert_eq!(reader.join().unwrap(), vec![0x1b, 0x40, 0x41]);
+    }
+
+    #[test]
+    fn only_local_printers_on_raw_ports() {
+        let ok = |a: &str| is_shop_printer(&parse_address(a).unwrap());
+        assert!(ok("192.168.1.50") && ok("10.0.0.9:9101") && ok("169.254.3.4"));
+        assert!(!ok("8.8.8.8") && !ok("192.168.1.1:80") && !ok("127.0.0.1:5432"));
     }
 
     #[test]

@@ -183,6 +183,16 @@ class FlagDraft:
     amount_minor: int | None
 
 
+@dataclass(frozen=True)
+class FlaggedAs:
+    """على من يُكتب الوسم حين لا يكون منفّذ الحمولة نفسه (صاحب الجلسة الناقلة)."""
+
+    user_id: uuid.UUID
+    name: str
+    role_code: str
+    role_name: str
+
+
 @dataclass
 class Governance:
     """نتيجة قياس عملية: منفّذها ودوره لحظة التنفيذ، وما تجاوزه من المصفوفة."""
@@ -194,6 +204,7 @@ class Governance:
     branch_id: uuid.UUID | None
     occurred_at: datetime | None
     flags: list[FlagDraft] = field(default_factory=list)
+    flagged_as: FlaggedAs | None = None
 
 
 def _head(op: ParsedOperation, entity: str) -> Payload:
@@ -258,8 +269,95 @@ def role_at(user: User, branch_id: uuid.UUID | None, at: datetime | None) -> tup
     return access.role.code, access.role.name
 
 
+def _measure(
+    rule: Rule, user: User, branch: uuid.UUID, head: Payload, at: datetime | None
+) -> permissions.Decision:
+    """قرار المصفوفة لمستخدم في عملية بعينها."""
+    d = permissions.can_in_branch(
+        user, branch, rule.key, rule.amount(head), method=rule.method(head), at=at
+    )
+    if rule.propose_ok and not d.allowed and d.reason == "propose_only":
+        d = permissions.Decision(d.key, True, value=d.value)
+    if d.allowed and rule.outflow(head) and not d.unrestricted:
+        # إخراج المال يحتاج «نعم»: «نقداً فقط» يقبض ولا يردّ، و«حد مالي» لا يكفي للردّ
+        d = permissions.Decision(
+            d.key,
+            False,
+            "cash_only" if d.value == "cash_only" else "role_forbidden",
+            value=d.value,
+            limit_minor=d.limit_minor,
+            period=d.period,
+        )
+    return d
+
+
+def _takes_money_out(kind: str, rule: Rule, head: Payload) -> bool:
+    if kind == "cash_adjustment":
+        return _shortage(head) is not None
+    return kind == "sale_return" or rule.outflow(head)
+
+
+def _measure_carrier(
+    gov: Governance,
+    op: ParsedOperation,
+    rule: Rule,
+    tenant_id: uuid.UUID,
+    session_actor: uuid.UUID,
+    branch: uuid.UUID,
+    head: Payload,
+    at: datetime | None,
+) -> None:
+    """المنفّذ في الحمولة يعلنه الجهاز ولا يثبته: مرتجع كبير «باسم المالك» من جلسة كاشير كان يُقبل
+    بلا أثر (مراجعة 2026-12-23 م٣). ما يُخرج مالاً ويحمله من لا يملكه يُوسم على **صاحب الجلسة**
+    فيراه المالك. البيع وما يُدخل مالاً لا يُوسم: الجهاز المشترك يرفع عمل زميله كل يوم."""
+    from core.models import User
+
+    carrier = User.unscoped.filter(tenant_id=tenant_id, id=session_actor).first()
+    if carrier is None:
+        return
+    d = _measure(rule, carrier, branch, head, at)
+    if d.allowed:
+        return
+    code, name = role_at(carrier, branch, at)
+    gov.flags.append(_flag(op, rule, d, code, head))
+    gov.flagged_as = FlaggedAs(carrier.id, carrier.display_name, code, name)
+
+
+def _flag(
+    op: ParsedOperation, rule: Rule, d: permissions.Decision, role_code: str, head: Payload
+) -> FlagDraft:
+    limit = d.limit_minor
+    if limit is None and d.value == "limit":
+        limit = org.cell_for(role_code, rule.key).limit_minor
+    return FlagDraft(
+        key=rule.key,
+        reason=d.reason or "role_forbidden",
+        cell_value=d.value if role_code else "",
+        limit_minor=limit,
+        amount_minor=_money_of(op.kind, head),
+    )
+
+
+def _reported_empty_since(tenant_id: uuid.UUID, device_id: uuid.UUID, since: datetime) -> bool:
+    """هل أبلغ الجهاز بعد `since` أن طابوره فارغ؟ عندها لا يبقى عليه عمل أقدم منه لم يُرفع."""
+    from core.models import Session
+
+    return bool(
+        Session.unscoped.filter(
+            tenant_id=tenant_id,
+            device_id=device_id,
+            reported_pending=0,
+            reported_pending_at__gt=since,
+        ).exists()
+    )
+
+
 def govern(
-    tenant_id: uuid.UUID, branch_id: str, session_actor: uuid.UUID, op: ParsedOperation
+    tenant_id: uuid.UUID,
+    branch_id: str,
+    session_actor: uuid.UUID,
+    op: ParsedOperation,
+    device_id: uuid.UUID | None = None,
 ) -> Governance:
     """يقيس عملية جديدة قبل إدراجها (داخل معاملة القبول). عمل المعطَّل بعد تعطيله يرفع
     `BusinessConflict(user_deactivated)` فتُحجر العملية كلها — إلا بقبول المالك في SYS-03."""
@@ -283,42 +381,24 @@ def govern(
     )
     if user is None:
         return gov
-    if deactivated_after(user, at) and not _accepting.get():
+    late = deactivated_after(user, at)
+    if not late and not user.is_active and not user.is_owner and device_id is not None:
+        # الوقت من ساعة الجهاز: من يُرجعها ينسب عمله إلى ما قبل تعطيله (م٣). جهاز أفرغ طابوره بعد
+        # التعطيل لا يبقى عليه عمل أقدم منه — فما يصل بعدها بوقت أقدم يراجعه المالك
+        assert user.deactivated_at is not None
+        late = _reported_empty_since(tenant_id, device_id, user.deactivated_at)
+    if late and not _accepting.get():
         when = user.deactivated_at.isoformat() if user.deactivated_at else ""
         raise BusinessConflict(USER_DEACTIVATED, f"{op.kind}:{executor_id}:{when}")
     gov.role_code, gov.role_name = role_at(user, branch, at)
     rule = RULES.get(op.kind)
     if rule is None or branch is None:
         return gov
-    d = permissions.can_in_branch(
-        user, branch, rule.key, rule.amount(head), method=rule.method(head), at=at
-    )
-    if rule.propose_ok and not d.allowed and d.reason == "propose_only":
-        d = permissions.Decision(d.key, True, value=d.value)
-    if d.allowed and rule.outflow(head) and not d.unrestricted:
-        # إخراج المال يحتاج «نعم»: «نقداً فقط» يقبض ولا يردّ، و«حد مالي» لا يكفي للردّ
-        d = permissions.Decision(
-            d.key,
-            False,
-            "cash_only" if d.value == "cash_only" else "role_forbidden",
-            value=d.value,
-            limit_minor=d.limit_minor,
-            period=d.period,
-        )
+    d = _measure(rule, user, branch, head, at)
+    if d.allowed and executor_id != session_actor and _takes_money_out(op.kind, rule, head):
+        _measure_carrier(gov, op, rule, tenant_id, session_actor, branch, head, at)
     if not d.allowed:
-        limit = d.limit_minor
-        if limit is None and d.value == "limit":
-            cell = org.cell_for(gov.role_code, rule.key)
-            limit = cell.limit_minor
-        gov.flags.append(
-            FlagDraft(
-                key=rule.key,
-                reason=d.reason or "role_forbidden",
-                cell_value=d.value if gov.role_code else "",
-                limit_minor=limit,
-                amount_minor=_money_of(op.kind, head),
-            )
-        )
+        gov.flags.append(_flag(op, rule, d, gov.role_code, head))
     return gov
 
 
@@ -336,6 +416,9 @@ def record_flags(
         if gov.branch_id
         else None
     )
+    who = gov.flagged_as or FlaggedAs(
+        gov.executor_id, gov.executor_name, gov.role_code, gov.role_name
+    )
     for f in gov.flags:
         OperationFlag.unscoped.create(
             tenant_id=tenant_id,
@@ -346,10 +429,10 @@ def record_flags(
             cell_value=f.cell_value,
             limit_minor=f.limit_minor,
             amount_minor=f.amount_minor,
-            executor_user=gov.executor_id,
-            executor_name=gov.executor_name,
-            role_code=gov.role_code,
-            role_name=gov.role_name,
+            executor_user=who.user_id,
+            executor_name=who.name,
+            role_code=who.role_code,
+            role_name=who.role_name,
             branch=gov.branch_id,
             branch_name=branch.name if branch else "",
             device=device_id,

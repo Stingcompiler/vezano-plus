@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { save } from "@tauri-apps/plugin-dialog";
 import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -49,11 +48,9 @@ export const APP_VERSION: string = process.env.NEXT_PUBLIC_APP_VERSION ?? "dev";
 
 const tauriNative: DesktopNative = {
   listPrinters: () => invoke<Printer[]>("list_printers"),
-  async saveFile(suggestedName, bytes) {
-    const path = await save({ defaultPath: suggestedName });
-    if (!path) return { status: "cancelled" };
-    return invoke<SaveOutcome>("save_bytes", { path, bytes: Array.from(bytes) });
-  },
+  // الحوار والكتابة في أمر واحد أصلي: الصفحة لا تملك تمرير مسار (مراجعة 2026-12-23 م١٢)
+  saveFile: (suggestedName, bytes) =>
+    invoke<SaveOutcome>("save_file", { suggestedName, bytes: Array.from(bytes) }),
   revealFile: (path) => revealItemInDir(path),
   async notifyPermission() {
     return (await isPermissionGranted()) ? "granted" : "default";

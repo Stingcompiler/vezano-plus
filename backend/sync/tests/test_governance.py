@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from conftest import TwoTenants
 from core.auth.devices import register_device
-from core.models import AuditEvent, Role, User, UserBranchAccess
+from core.models import AuditEvent, Role, Session, User, UserBranchAccess
 from core.tenancy import platform_context, tenant_context
 from sync.counter import ensure_state
 from sync.models import Operation, OperationFlag, QuarantinedOperation
@@ -629,6 +629,38 @@ def test_deactivated_user_work_after_deactivation_is_quarantined(ctx: dict[str, 
     )
     assert r.status_code == 200, r.content
     assert operation(ctx, after).executor_role == "cashier"
+
+
+def test_backdated_work_after_an_emptied_queue_is_quarantined(ctx: dict[str, Any]) -> None:
+    """م٣: ساعة الجهاز تُرجَع فيبدو العمل قبل التعطيل. جهاز أبلغ بطابور فارغ بعد التعطيل لا يبقى
+    عليه عمل أقدم منه — فيُراجَع. وجهاز لم يفرغ طابوره بعدُ يُقبل عمله السابق كما كان."""
+    _deactivate(ctx, "cashier", "2026-09-17T10:00:00Z")
+    at = "2026-09-17T09:30:00Z"
+    with tenant_context(ctx["tenant"].id):
+        s = Session.unscoped.filter(device_id=ctx["regs"]["manager"].device.id)
+        s.update(reported_pending=3, reported_pending_at=timezone.now())
+    accepted(do_push(ctx, "manager", sale(ctx, "cashier", at=at)))
+    with tenant_context(ctx["tenant"].id):
+        s.update(reported_pending=0, reported_pending_at=timezone.now())
+    res = do_push(ctx, "manager", sale(ctx, "cashier", at=at))
+    assert [r["code"] for r in res] == ["user_deactivated"]
+
+
+def test_refund_in_the_owners_name_is_flagged_on_the_session_user(ctx: dict[str, Any]) -> None:
+    """م٣: كاشير ينسب مرتجعاً فوق سقفه إلى المالك — يُقبل ويُوسم على صاحب الجلسة فيراه المالك.
+    ما ضمن سقف الكاشير، والبيع باسم زميل، ومرتجع الكاشير من جلسة المالك: بلا وسم."""
+    small, big = sale(ctx, "owner", price=40000), sale(ctx, "owner", price=60000)
+    accepted(do_push(ctx, "cashier", small, big))
+    assert flags(ctx, big) == []
+    r_small, r_big = sale_return(ctx, "owner", small), sale_return(ctx, "owner", big)
+    accepted(do_push(ctx, "cashier", r_small, r_big))
+    assert flags(ctx, r_small) == []
+    (f,) = flags(ctx, r_big)
+    assert (f.reason, f.limit_minor, f.amount_minor) == ("over_limit", 50000, 60000)
+    assert f.executor_user == ctx["users"]["cashier"].id and f.role_code == "cashier"
+    assert operation(ctx, r_big).executor_user == ctx["users"]["owner"].id
+    home = Client().get("/api/home", headers=_h(ctx, "owner")).json()
+    assert any(d["id"] == "operation_flags" for d in home["decisions"])
 
 
 def test_deactivated_without_time_is_quarantined(ctx: dict[str, Any]) -> None:
