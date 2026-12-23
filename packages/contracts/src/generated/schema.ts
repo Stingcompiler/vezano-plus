@@ -6335,6 +6335,8 @@ export interface components {
                 [key: string]: unknown;
             }[];
             limit?: number;
+            groups?: string[];
+            window_days?: number;
         };
         /**
          * @description * `register` - register

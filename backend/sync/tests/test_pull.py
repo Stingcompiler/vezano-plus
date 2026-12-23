@@ -4,22 +4,26 @@ from __future__ import annotations
 
 import threading
 import uuid
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from django.db import DatabaseError, connection, connections, transaction
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from conftest import TwoTenants
 from core.auth.devices import register_device
 from core.models import Role, User, UserBranchAccess
 from core.tenancy import platform_context, tenant_context
+from inventory.models import DamageRecord
 from sync.counter import ensure_state, lock_and_reserve
-from sync.models import Member
+from sync.models import Member, Operation
 from sync.models_log import SyncLog
 from sync.pull import pull
 from sync.push import PROTOCOL_VERSION, PushError, push
+from sync.reference import log_reference
 from sync.snapshots import create_snapshot
 from sync.tests.test_push import U, envelope, probe
 
@@ -343,6 +347,93 @@ class TestPullEndpoint:
         )
         assert r.status_code == 200, r.content
         assert len(r.json()["entities"]) == 2
+
+
+class TestDevicePuller:
+    """ما يطلبه ساحب الأجهزة (docs/device-data-sync.md §٢.١): مجموعات بعينها ونافذة أولى."""
+
+    def _pull(self, c: dict[str, Any], **extra: Any) -> dict[str, Any]:
+        env = {
+            "protocol_version": PROTOCOL_VERSION,
+            "sync_epoch": c["epoch"],
+            "request_id": "pull-1",
+            **extra,
+        }
+        reg = c["krt"]
+        with tenant_context(c["tenant"].id):
+            return pull(
+                device_id=reg.device.id, branch_ids=[str(reg.device.branch_id)], envelope=env
+            ).as_dict()
+
+    def _shift(self, c: dict[str, Any]) -> dict[str, Any]:
+        reg = c["krt"]
+        op = shift_open(str(reg.device.branch_id), str(reg.device.id), str(c["owner"].id))
+        do_push(c, reg, op)
+        return op
+
+    def test_groups_narrow_entities_cursors_and_never_widen(self, ctx: dict[str, Any]) -> None:
+        do_push(ctx, ctx["krt"], probe())
+        self._shift(ctx)
+        page = self._pull(ctx, groups=["shifts"])
+        assert {e["entity"] for e in page["entities"]} == {"shifts.ShiftOpened"}
+        assert {(c["scope"], c["entity_group"]) for c in page["cursors"]} == {("branch", "shifts")}
+        assert self._pull(ctx, groups=["no_such_group"])["entities"] == []
+        # مؤشر خارج المطلوب يُرفض كما يُرفض خارج المسموح
+        with pytest.raises(PushError, match="cursor_forbidden"):
+            self._pull(
+                ctx,
+                groups=["shifts"],
+                cursors=[{"scope": "enterprise", "entity_group": "probe", "server_seq": "0"}],
+            )
+
+    def test_window_starts_at_first_operation_received_inside_it(self, ctx: dict[str, Any]) -> None:
+        self._shift(ctx)
+        with tenant_context(ctx["tenant"].id):
+            Operation.unscoped.update(received_at=timezone.now() - timedelta(days=40))
+        fresh = self._shift(ctx)
+        page = self._pull(ctx, groups=["shifts"], window_days=30)
+        assert [e["operation_id"] for e in page["entities"]] == [fresh["operation_id"]]
+        # المؤشر الأحدث من النافذة لا يتراجع إليها
+        at = page["cursors"]
+        assert self._pull(ctx, groups=["shifts"], window_days=30, cursors=at)["entities"] == []
+
+    def test_window_without_recent_operations_starts_at_the_counter(
+        self, ctx: dict[str, Any]
+    ) -> None:
+        self._shift(ctx)
+        with tenant_context(ctx["tenant"].id):
+            Operation.unscoped.update(received_at=timezone.now() - timedelta(days=40))
+            high = ensure_state(ctx["tenant"].id).sync_counter
+        page = self._pull(ctx, groups=["shifts"], window_days=30)
+        assert page["entities"] == [] and cursor(page, "branch", "shifts") == high
+
+    def test_branch_reference_reaches_its_branch_only(self, ctx: dict[str, Any]) -> None:
+        """كيان فرع يُكتب على الخادم (عكس فاتورة، تسوية) كان يُفهرس بفرع فارغ فلا يصل جهازاً."""
+        tid = ctx["tenant"].id
+        branch = ctx["krt"].device.branch_id
+        with tenant_context(tid):
+            rec = DamageRecord.objects.create(
+                tenant_id=tid,
+                branch_id=branch,
+                item_id=uuid.uuid4(),
+                item_name="سكر",
+                unit_code="kg",
+                unit_name="كغ",
+                factor_milli=1000,
+                qty_milli=1000,
+                base_qty_milli=1000,
+                destination="write_off",
+                reason="تلف",
+                decided_by_user_id=ctx["owner"].id,
+            )
+            log_reference(tid, "inventory.DamageRecord", rec.id, branch_id=branch)
+            with pytest.raises(ValueError, match="branch_id"):
+                log_reference(tid, "inventory.DamageRecord", rec.id)
+        page = self._pull(ctx, groups=["sales", "inventory"])
+        assert [(e["entity"], e["payload"], e["operation_id"]) for e in page["entities"]] == [
+            ("inventory.DamageRecord", {"id": str(rec.id), "branch_id": str(branch)}, "")
+        ]
+        assert do_pull(ctx, ctx["bhr"])["entities"] == []
 
 
 @pytest.mark.django_db(transaction=True)

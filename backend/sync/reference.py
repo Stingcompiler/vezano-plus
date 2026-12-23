@@ -31,18 +31,29 @@ def register_lister(group: str, fn: Lister) -> None:
     LISTERS.setdefault(group, []).append(fn)
 
 
-def log_reference(tenant_id: uuid.UUID, entity: str, entity_id: uuid.UUID) -> int:
-    """يحجز رقماً تحت قفل المستأجر ويرفع علامة الكيان في sync_log (upsert). داخل معاملة."""
+def log_reference(
+    tenant_id: uuid.UUID,
+    entity: str,
+    entity_id: uuid.UUID,
+    *,
+    branch_id: uuid.UUID | None = None,
+) -> int:
+    """يحجز رقماً تحت قفل المستأجر ويرفع علامة الكيان في sync_log (upsert). داخل معاملة.
+
+    `branch_id` إلزامي لكيان الفرع: مفتاح فرع بلا فرع لا يطابقه مؤشر أي جهاز، فكان عكس الفاتورة
+    والتسوية والتالف لا تصل أبداً (مراجعة 2026-12-23 م٧)."""
+    scope, group = scope_for(entity)
+    if (scope == "branch") != (branch_id is not None):
+        raise ValueError(f"{entity}: branch_id is required for branch entities only")
     with transaction.atomic():
         _, seq = lock_and_reserve(tenant_id, 1)
-        scope, group = scope_for(entity)
         SyncLog.unscoped.update_or_create(
             tenant_id=tenant_id,
             entity=entity,
             entity_id=entity_id,
             defaults={
                 "scope": scope,
-                "scope_id": "",
+                "scope_id": str(branch_id) if branch_id is not None else "",
                 "entity_group": group,
                 "server_seq": seq,
                 "tombstone": False,

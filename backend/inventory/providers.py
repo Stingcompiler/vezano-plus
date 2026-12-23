@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Iterable
+
 from catalog import services as catalog_services
+from inventory.models import DamageRecord, StockAdjustment, StockOpening
 from inventory.services import (
     MOVEMENT_SOURCE_RESOLVERS,
     adjustment_sources,
@@ -25,6 +29,7 @@ from inventory.services import (
     transfer_sources,
 )
 from sync.appliers import register_applier
+from sync.reference import register_resolver
 
 register_applier("inventory.StockMovement", apply_stock_movement)
 catalog_services.BALANCE_PROVIDERS.append(branch_balances)
@@ -156,3 +161,20 @@ def _home_decisions(viewer: _home.Viewer, out: dict[str, Any]) -> None:
 
 
 _home.HOME_PROVIDERS.append(_home_decisions)
+
+
+def _resolve_branch_docs(model: Any) -> Any:
+    """مستند مخزون كُتب على الخادم (افتتاحي، تسوية، تالف): يصل الجهاز بمعرّفه وفرعه وحدهما —
+    إشارة أن رصيد الفرع تغيّر فيُجلب؛ الأثر نفسه في الرصيد لا في المستند
+    (docs/device-data-sync.md §٢.٤)."""
+
+    def resolve(_tenant_id: uuid.UUID, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, dict[str, Any]]:
+        rows = model.objects.filter(id__in=list(ids)).values_list("id", "branch_id")
+        return {pk: {"id": str(pk), "branch_id": str(branch)} for pk, branch in rows}
+
+    return resolve
+
+
+register_resolver("inventory.StockOpening", _resolve_branch_docs(StockOpening))
+register_resolver("inventory.StockAdjustment", _resolve_branch_docs(StockAdjustment))
+register_resolver("inventory.DamageRecord", _resolve_branch_docs(DamageRecord))
