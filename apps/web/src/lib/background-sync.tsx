@@ -64,7 +64,7 @@ export function BackgroundSync() {
           await pullPending();
           await refreshCatalog();
           await refreshParties();
-          await refreshBalances();
+          await refreshBalances(appRef.current.device?.branchId);
         }
       } catch {
         /* الشبكة سقطت أثناء المحاولة — الدورة التالية تعيد */
