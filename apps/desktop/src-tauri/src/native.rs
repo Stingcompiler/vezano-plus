@@ -4,6 +4,7 @@
 use serde::Serialize;
 use std::io::ErrorKind;
 use std::process::Command;
+use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
 pub struct Printer {
@@ -83,13 +84,43 @@ fn ensure_success(out: &std::process::Output) -> Result<(), String> {
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum SaveResult {
     Saved { path: String },
+    Cancelled,
     NotWritable { reason: String },
     Failed { reason: String },
 }
 
-/// يكتب ما صدّرته الشاشة في المسار الذي اختاره المستخدم من حوار النظام نفسه (لا مسار من الواجهة وحدها).
+/// يفتح حوار الحفظ ويكتب حيث اختار المستخدم. المسار لا يأتي من الواجهة: كان أمر الكتابة يقبل أي مسار،
+/// فشيفرة محقونة في الصفحة تكتب في مجلد الإقلاع بلا حوار (مراجعة 2026-12-23 م١٢).
 #[tauri::command]
-pub fn save_bytes(path: String, bytes: Vec<u8>) -> SaveResult {
+pub async fn save_file(
+    window: tauri::WebviewWindow,
+    suggested_name: String,
+    bytes: Vec<u8>,
+) -> SaveResult {
+    // أمر async يعمل خارج الخيط الرئيسي، فالحوار الحاجب لا يجمّد النافذة
+    let chosen = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_file_name(file_name_only(&suggested_name))
+        .blocking_save_file();
+    let Some(chosen) = chosen else {
+        return SaveResult::Cancelled;
+    };
+    match chosen.into_path() {
+        Ok(path) => write_bytes(path.to_string_lossy().into_owned(), bytes),
+        Err(e) => SaveResult::Failed {
+            reason: e.to_string(),
+        },
+    }
+}
+
+/// الاسم المقترح اسم فقط: ما قبل آخر فاصل مجلد يُسقط فلا يوجّه الحوار إلى مجلد من اختيار الصفحة.
+fn file_name_only(name: &str) -> &str {
+    name.rsplit(['/', '\\']).next().unwrap_or(name)
+}
+
+fn write_bytes(path: String, bytes: Vec<u8>) -> SaveResult {
     match std::fs::write(&path, bytes) {
         Ok(()) => SaveResult::Saved { path },
         Err(e) => match e.kind() {
@@ -117,14 +148,21 @@ mod tests {
 
     #[test]
     fn save_reports_missing_folder_as_not_writable() {
-        let r = save_bytes("/definitely/not/here/x.csv".into(), b"a".to_vec());
+        let r = write_bytes("/definitely/not/here/x.csv".into(), b"a".to_vec());
         assert!(matches!(r, SaveResult::NotWritable { .. }));
+    }
+
+    #[test]
+    fn suggested_name_cannot_carry_a_folder() {
+        assert_eq!(file_name_only("report.csv"), "report.csv");
+        assert_eq!(file_name_only("/etc/cron.d/x"), "x");
+        assert_eq!(file_name_only("C:\\Startup\\x.bat"), "x.bat");
     }
 
     #[test]
     fn save_writes_file() {
         let p = std::env::temp_dir().join("vezano-save-test.csv");
-        let r = save_bytes(p.to_string_lossy().into(), b"x,y".to_vec());
+        let r = write_bytes(p.to_string_lossy().into(), b"x,y".to_vec());
         assert!(matches!(r, SaveResult::Saved { .. }));
         assert_eq!(std::fs::read(&p).unwrap(), b"x,y");
     }

@@ -65,10 +65,17 @@ def require_tenant() -> uuid.UUID:
 
 
 @contextmanager
-def tenant_context(tenant_id: uuid.UUID) -> Iterator[TenantContext]:
-    """يفتح معاملة ويضبط سياق المستأجر فيها؛ لا يُشتق المستأجر من حقول يختارها العميل."""
+def tenant_context(tenant_id: uuid.UUID, *, snapshot: bool = False) -> Iterator[TenantContext]:
+    """يفتح معاملة ويضبط سياق المستأجر فيها؛ لا يُشتق المستأجر من حقول يختارها العميل.
+
+    `snapshot`: المعاملة كلها بعزل REPEATABLE READ (§٨.٧). يُضبط هنا لأنه يجب أن يسبق أول استعلام،
+    وضبط السياق نفسه استعلام؛ داخل معاملة قائمة لا يمكن تغييره فتبقى لقطتها."""
     ctx = TenantContext(tenant_id=tenant_id)
+    outermost = not connection.in_atomic_block
     with transaction.atomic():
+        if snapshot and outermost:
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         _apply(ctx)
         token = _current.set(ctx)
         try:

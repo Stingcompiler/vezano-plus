@@ -8,8 +8,9 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from django.db import DatabaseError, connections, transaction
+from django.db import DatabaseError, connection, connections, transaction
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from conftest import TwoTenants
@@ -467,3 +468,46 @@ class TestSyncStatus:
 
     def test_status_requires_device_session(self, ctx: dict[str, Any]) -> None:
         assert Client().get("/api/sync/status").status_code in (401, 403)
+
+
+class TestPullReadsOneSnapshot:
+    def test_view_reads_under_repeatable_read(
+        self, ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """م٢٧: العزل كان يُطلب بعد أول استعلام فيُرفض بصمت ويبقى READ COMMITTED."""
+        seen: list[str] = []
+
+        def spy(**kw: Any) -> Any:
+            with connection.cursor() as cur:
+                cur.execute("SHOW transaction_isolation")
+                seen.append(cur.fetchone()[0])
+            return pull(**kw)
+
+        monkeypatch.setattr("sync.views.pull", spy)
+        r = Client().post(
+            "/api/sync/pull",
+            {
+                "protocol_version": PROTOCOL_VERSION,
+                "sync_epoch": ctx["epoch"],
+                "request_id": "p",
+                "cursors": [],
+            },
+            content_type="application/json",
+            headers={"Authorization": f"Bearer {ctx['krt'].access}"},
+        )
+        assert r.status_code == 200, r.content
+        assert seen == ["repeatable read"]
+
+    def test_query_count_does_not_grow_with_operations(self, ctx: dict[str, Any]) -> None:
+        """م٢٧: استعلام واحد لفهرس الأعضاء لا استعلام لكل عملية."""
+
+        def queries() -> int:
+            with CaptureQueriesContext(connection) as q:
+                do_pull(ctx, ctx["krt"])
+            return len(q)
+
+        do_push(ctx, ctx["krt"], probe())
+        do_pull(ctx, ctx["krt"])  # يصدر قائمة الوصول مرة
+        one = queries()
+        do_push(ctx, ctx["krt"], *(probe() for _ in range(8)))
+        assert queries() == one
