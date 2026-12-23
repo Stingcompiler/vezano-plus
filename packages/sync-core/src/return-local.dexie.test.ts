@@ -3,7 +3,7 @@ import { DexieStorage } from "@sting/platform/dexie";
 import { expect, it } from "vitest";
 
 import { type CartDraftLine, readLocalBalances, storeBalances } from "./pos-local";
-import { readPendingCreditByParty } from "./parties-list";
+import { readPartyPendingCredit, readPendingCreditByParty } from "./parties-list";
 import {
   EMPTY_RETURN_HISTORY,
   readReturnCashRows,
@@ -235,6 +235,9 @@ it("وجهة الردّ من الدفع الأصلي: الذمّة أولاً، 
   );
   // ذمّة العميل المعلّقة على الجهاز تنخفض بالجزء الآجل
   expect((await readPendingCreditByParty(s)).get("p1")?.pendingMinor).toBe(-20000n);
+  // والرقم نفسه في البيع والسداد: كان المرتجع يسقط منه فيبقى الدين أعلى مما هو
+  expect(await readPartyPendingCredit(s, "p1")).toEqual({ pendingMinor: -20000n, count: 1 });
+  expect(await readPartyPendingCredit(s, "p2")).toEqual({ pendingMinor: 0n, count: 0 });
 
   const bank = { ...base, sale: { ...base.sale, cash_minor: "0", bank_minor: "30000" } };
   const t = returnTotals(bank.sale, [{ saleLineId: "ln-1", qtyMilli: "1000" }]);

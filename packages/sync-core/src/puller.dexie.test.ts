@@ -6,7 +6,12 @@ import { describe, expect, it } from "vitest";
 
 import { refreshLocalBalances } from "./balances-refresh";
 import { saveOperation } from "./local-save";
-import { refreshLocalParties, type ServerParty, storeParties } from "./parties-list";
+import {
+  readPartyPendingCredit,
+  refreshLocalParties,
+  type ServerParty,
+  storeParties,
+} from "./parties-list";
 import { readLocalParties } from "./parties-local";
 import { readLocalBalances, storeBalances } from "./pos-local";
 import type { PullEntity, PullPage } from "./pull-apply";
@@ -25,7 +30,7 @@ import {
 } from "./remote-docs";
 import { readRemoteSales, readReversal, seesOtherDevices } from "./remote-read";
 import { readReturnHistory } from "./return-local";
-import { readPartyPendingCredit, readSales, saveSaleLocally, type SaleInput } from "./sale-local";
+import { readSales, saveSaleLocally, type SaleInput } from "./sale-local";
 import { openShiftLocally } from "./shift-local";
 import { EPOCH_CHANGE_META } from "./sync-log";
 

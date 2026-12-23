@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { activateBootstrap, beginBootstrap, type BootstrapImage } from "./bootstrap";
 import { adoptEpoch, EPOCH_KEY } from "./epoch";
 import {
+  readPartyPendingCredit,
   readPendingCreditByParty,
   refreshLocalParties,
   type ServerParty,
@@ -19,7 +20,7 @@ import {
   readPendingSupplierPayments,
   saveReceiptLocally,
 } from "./receipt-local";
-import { readPartyPendingCredit, saveSaleLocally } from "./sale-local";
+import { saveSaleLocally } from "./sale-local";
 import { type LocalShift, openShiftLocally } from "./shift-local";
 
 /**

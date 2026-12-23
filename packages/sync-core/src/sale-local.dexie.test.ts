@@ -4,9 +4,9 @@ import { expect, it } from "vitest";
 
 import { readShiftCash, openShiftLocally } from "./shift-local";
 import { type CartDraftLine, readCartDraft, storeBalances, writeCartDraft } from "./pos-local";
+import { readPartyPendingCredit } from "./parties-list";
 import {
   bankReferenceUsed,
-  readPartyPendingCredit,
   readSaleCashRows,
   readSalePrints,
   readSales,

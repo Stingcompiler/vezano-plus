@@ -9,11 +9,8 @@
 import { parseUnitFactor, toBaseQtyMilli } from "@sting/domain";
 import type { StoragePort, StoredOperation } from "@sting/platform";
 
-import { coveredByServer, partyCoverage } from "./coverage";
-import { EPOCH_KEY } from "./epoch";
 import { formatInvoiceNumber, INVOICE_SEQ_META, type InvoiceNumberParts } from "./invoice-number";
 import { saveOperation } from "./local-save";
-import { PARTY_PREFIX } from "./parties-local";
 import {
   BALANCE_PREFIX,
   CART_META,
@@ -426,43 +423,6 @@ export async function readShiftTransfers(
 }
 
 // ─── الرصيد المركّب والتجاوز (POS-06؛ ACC-02، §٧.٤) ───────────────────────
-
-/** الآجل المحفوظ على هذا الجهاز لطرفٍ ولم يؤكّده الخادم بعد — «معلّق هذا الجهاز» في الرصيد المركّب. */
-export async function readPartyPendingCredit(
-  storage: StoragePort,
-  partyId: string,
-): Promise<{ readonly pendingMinor: bigint; readonly count: number }> {
-  return storage.read(async (tx) => {
-    const rows = (await tx.listProjections(SALE_PREFIX))
-      .map((r) => r.value as unknown as LocalSale)
-      .filter((s) => s.party_id === partyId && BigInt(s.credit_minor) > 0n);
-    // الرصيد الخادمي يغطّي حتى `balance_seq` (`coverage.ts`)؛ بيع بعده يُضاف ولو أكّده الخادم — فالرقم لا يتراجع
-    // بعد المزامنة ثم يقفز عند المطابقة التالية (ACC-02، §١٤.١)
-    const partyRow = await tx.getProjection(PARTY_PREFIX + partyId);
-    const coverage = partyCoverage(partyRow, await tx.getMeta(EPOCH_KEY));
-    let pending = 0n;
-    let count = 0;
-    for (const s of rows) {
-      const op = await tx.getOperation(s.operation_id);
-      if (coveredByServer(op, s.occurred_at, coverage)) continue;
-      pending += BigInt(s.credit_minor);
-      count += 1;
-    }
-    // السداد النقدي المحلي يخفّض المعلّق فوراً (لقطة 100 + سداد محلي 40 = 60 — ACC-03)؛ التحويل
-    // غير المطابق لا أثر له (ACC-133)
-    const receipts = (await tx.listProjections(RECEIPT_PREFIX))
-      .map((r) => r.value as unknown as LocalReceipt)
-      // سند الصرف لمورد لا يمسّ ذمّة العميل (0005 §٢٨٤)
-      .filter((r) => r.party_id === partyId && r.method === "cash" && r.kind !== "payment");
-    for (const r of receipts) {
-      const op = await tx.getOperation(r.operation_id);
-      if (coveredByServer(op, r.occurred_at, coverage)) continue;
-      pending += r.kind === "receipt" ? -BigInt(r.amount_minor) : BigInt(r.amount_minor);
-      count += 1;
-    }
-    return { pendingMinor: pending, count };
-  });
-}
 
 export interface CreditOverrideInput {
   readonly operationId: string;

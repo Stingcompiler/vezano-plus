@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { DexieStorage } from "@sting/platform/dexie";
 import { expect, it } from "vitest";
 
+import { readPartyPendingCredit } from "./parties-list";
 import {
   readPendingReceiptsByParty,
   readPendingSupplierPayments,
@@ -9,7 +10,7 @@ import {
   type ReceiptInput,
   saveReceiptLocally,
 } from "./receipt-local";
-import { bankReferenceUsed, readPartyPendingCredit } from "./sale-local";
+import { bankReferenceUsed } from "./sale-local";
 import { openShiftLocally, readShiftCash } from "./shift-local";
 
 async function setup() {
