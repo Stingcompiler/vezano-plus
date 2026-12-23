@@ -15,7 +15,7 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from core import audit, home
+from core import audit, home, numbering
 from core.models import Branch, User
 from core.scenario import faults
 from core.tenancy import require_tenant
@@ -76,7 +76,7 @@ def can_view(viewer: home.Viewer) -> bool:
 
 def next_number() -> str:
     """رقم الأمر متسلسل بالأرقام وحدها كما في الإطار («الأمر 122») — لا بادئة."""
-    return str(PurchaseOrder.objects.count() + 1)
+    return str(numbering.next_number(PurchaseOrder.objects.all(), fmt=str))
 
 
 def last_purchase_prices(item_ids: list[uuid.UUID]) -> dict[tuple[uuid.UUID, str], int]:

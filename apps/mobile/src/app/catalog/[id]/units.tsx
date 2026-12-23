@@ -174,7 +174,11 @@ export default function UnitsScreen() {
         setErrors(describeServerErrors(error));
         return;
       }
-      if (response.ok && data) {
+      if (!response.ok) {
+        setErrors([{ key: "factor_milli", field: "", msg: tx(T, "لم يُنفَّذ"), why: [], fix: "" }]); // رفض الدور يُقال (م١٤)
+        return;
+      }
+      if (data) {
         const next = data as unknown as Card;
         setCard(next);
         void keepLocalItem(next); // مراجعة 2026-11-19: باركود الوحدة إلى نسخة الهاتف

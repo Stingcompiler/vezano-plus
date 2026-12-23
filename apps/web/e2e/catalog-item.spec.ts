@@ -421,6 +421,13 @@ test.describe("CAT-03", () => {
     await expect(dlg).toContainText("318 سطر بيع سابق يستخدم المعامل 12");
     await expect(dlg).toContainText("12 كغ · من يناير 2025 حتى اليوم · 318 سطراً");
     await expect(dlg).toContainText("24 كغ · من اليوم —");
+    // رفض الدور يُقال (مراجعة 2026-12-23 م١٤) — كان الزر بلا أثر
+    await page.route("**/api/catalog/items/i1/units/iu-carton", (route) =>
+      route.fulfill(json(403, { detail: "permission_denied" })),
+    );
+    await page.getByLabel("المعامل الجديد").fill("24");
+    await page.getByRole("button", { name: "تأكيد تغيير المعامل" }).click();
+    await expect(dlg).toContainText("لم يُنفَّذ");
     // الحدّ مرفوض بنص كامل (ACC-25)
     await page.route("**/api/catalog/items/i1/units/iu-carton", (route) =>
       route.fulfill(

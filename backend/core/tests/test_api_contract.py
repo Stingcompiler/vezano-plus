@@ -27,6 +27,8 @@ UNTYPED_ALLOWED = {
     "GET /api/apps/download/{token}",
     # 0005 §٢١٩: إشارة زيارة بلا جسم ردّ (204)
     "POST /api/public/beacon",
+    # م٢٢: بلاغ عطل واجهة بلا جسم ردّ (204)
+    "POST /api/public/client-error",
     # لم تغطّها الاختبارات بعد — تُرصد عند تغطيتها
     "PUT /api/campaigns/{campaign_id}",
     "DELETE /api/catalog/items/{item_id}/aliases",
