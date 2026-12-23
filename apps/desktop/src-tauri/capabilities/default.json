@@ -10,7 +10,6 @@
     "core:window:allow-destroy",
     "opener:default",
     "opener:allow-reveal-item-in-dir",
-    "dialog:allow-save",
     "notification:default",
     "updater:default",
     "process:allow-restart"

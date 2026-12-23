@@ -186,6 +186,37 @@ describe("pushPending", () => {
     expect(await countPending(storage)).toBe(0);
     expect(await storage.read((tx) => tx.getMeta(HALTED_META))).toBe("");
   });
+
+  it("عمليات تنتظر أباً مفقوداً لا تملأ الدفعة ولا تحبس ما بعدها (مراجعة 2026-12-23 م١٨)", async () => {
+    const storage = new MemoryStorage();
+    const id = (i: number) => `00000000-0000-7000-8000-${String(i).padStart(12, "0")}`;
+    for (let i = 1; i <= 51; i++)
+      await saveOperation(storage, {
+        ...draft,
+        operationId: id(i),
+        members: [{ ...draft.members[0]!, id: id(1000 + i) }],
+      });
+    const last = id(51);
+    const { api, calls } = fakeApi((env) => ({
+      status: 200,
+      body: {
+        ...(accept(env).body as object),
+        results: env.operations.map((op) => ({
+          operation_id: op.operation_id,
+          status: op.operation_id === last ? "accepted" : "pending_dependency",
+          member_receipts: [],
+        })),
+      },
+    }));
+    const out = await pushPending({ api, storage, requestId });
+    expect(out).toMatchObject({ kind: "applied", synced: 1 });
+    // نقلان: الخمسون المنتظِرة ثم الأخيرة — بلا إعادة المنتظِر في الجولة نفسها
+    expect(calls.map((c) => c.operations.length)).toEqual([50, 1]);
+    expect(await countPending(storage)).toBe(50);
+    // والدورة التالية تجرّبها من جديد
+    await pushPending({ api, storage, requestId });
+    expect(calls[2]?.operations).toHaveLength(50);
+  });
 });
 
 describe("السحب عبر عميل العقود (docs/device-data-sync.md)", () => {
