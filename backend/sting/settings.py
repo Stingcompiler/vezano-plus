@@ -13,7 +13,13 @@ from urllib.parse import urlparse
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-not-a-secret-change-me-32b")
-DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+# في الإنتاج يُطفأ DEBUG افتراضاً ويُرفض تشغيله صراحة: كان غياب `DJANGO_DEBUG` يشغّله، ومعه يُقبل
+# مفتاح التطوير المنشور في المستودع وهو نفسه مفتاح توقيع JWT (مراجعة 2026-12-23 م١٣)
+_PRODUCTION = os.environ.get("STING_ENV", "") == "production"
+DEBUG = os.environ.get("DJANGO_DEBUG", "0" if _PRODUCTION else "1") == "1"
+if _PRODUCTION and DEBUG:
+    msg = "DJANGO_DEBUG=1 مرفوض حين STING_ENV=production"
+    raise RuntimeError(msg)
 ALLOWED_HOSTS = [
     h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h
 ]

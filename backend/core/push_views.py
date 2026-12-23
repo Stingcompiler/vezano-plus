@@ -41,6 +41,11 @@ class SubscribeSerializer(serializers.Serializer[dict[str, Any]]):
     p256dh = serializers.CharField(max_length=200)
     auth = serializers.CharField(max_length=100)
 
+    def validate_endpoint(self, value: str) -> str:
+        if not push.is_push_endpoint(value):
+            raise serializers.ValidationError("endpoint_not_allowed")
+        return value
+
 
 class PushSubscribeView(APIView):
     permission_classes = (IsAuthenticated,)

@@ -183,7 +183,9 @@ def subscribe(
         sub.opt_out_at = None
         sub.consent_at = now
     sub.push_permission = (push_permission or "")[:12]
-    if push and push.get("endpoint"):
+    from core.push import is_push_endpoint
+
+    if push and push.get("endpoint") and is_push_endpoint(str(push["endpoint"])):
         sub.push_endpoint = push["endpoint"]
         sub.push_p256dh = push.get("p256dh", "")[:200]
         sub.push_auth = push.get("auth", "")[:100]

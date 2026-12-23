@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core import home
+from core.auth.tokens import OPERATOR_SESSION_HOURS as _OPERATOR_SESSION_HOURS
 from core.auth.tokens import AuthContext
 from core.models import Tenant
 from core.tenancy import platform_context, tenant_context
@@ -63,7 +64,7 @@ class OperatorLoginView(APIView):
 
 OPERATOR_COOKIE = "sting_op_rt"
 OPERATOR_COOKIE_PATH = "/api/platform/"
-OPERATOR_SESSION_HOURS = 8
+OPERATOR_SESSION_HOURS = _OPERATOR_SESSION_HOURS
 
 
 def _operator_payload(out: services.OperatorLogin) -> dict[str, Any]:
@@ -120,7 +121,10 @@ class OperatorResumeView(APIView):
 
         try:
             new = rotate_refresh(raw)
-        except (TokenError, AuthenticationFailed):
+        except AuthenticationFailed as e:
+            expired = str(e.detail) == "session_expired"
+            return reject("session_expired" if expired else "token_invalid")
+        except TokenError:
             return reject("token_invalid")
         with platform_context():
             session = Session.unscoped.filter(id=str(new["sid"])).first()
