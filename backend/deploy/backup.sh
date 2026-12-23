@@ -12,7 +12,7 @@ kind=nightly
 if pg_dump --format=custom --no-owner --file="$file" "$BACKUP_DATABASE_URL"; then
   size=$(stat -c %s "$file")
   status=ok
-  note="pg_dump custom"
+  note="${BACKUP_NOTE:-pg_dump custom}"
 else
   size=0
   status=failed
@@ -26,3 +26,5 @@ if [ "$status" = ok ]; then
   uv run --no-sync python manage.py offsite_backup --file "$file" || echo "offsite upload failed"
 fi
 find /backups -name 'vezano-*.dump' -mtime +14 -delete
+# النشر يستدعي هذا قبل الترحيلات ويتوقف إن فشلت النسخة (مراجعة 2026-12-23 م٥) — الحالة تُعاد
+[ "$status" = ok ] || exit 1

@@ -155,8 +155,17 @@ export async function pushPending(
   );
   let out: PushOnceOutcome = { kind: "idle" };
   let renewed = false;
+  const waiting = new Set<string>();
   for (let i = 0; i < maxRounds; i++) {
-    out = await pushOnce(storage, { transport, syncEpoch: epoch, requestId: deps.requestId() });
+    const round = await pushOnce(storage, {
+      transport,
+      syncEpoch: epoch,
+      requestId: deps.requestId(),
+      skip: waiting,
+    });
+    // لم يبقَ غير المنتظِر: النتيجة نتيجة آخر نقل فعلي لا «لا شيء»
+    if (round.kind === "idle" && waiting.size > 0) break;
+    out = round;
     if (
       !renewed &&
       deps.renewDevice &&
@@ -171,6 +180,7 @@ export async function pushPending(
       }
     }
     if (out.kind !== "applied") break;
+    for (const id of out.waitingIds) waiting.add(id);
   }
   if (out.kind === "halt") await deps.onHalt?.(out.failure, epoch);
   await storage.transaction(async (tx) => {

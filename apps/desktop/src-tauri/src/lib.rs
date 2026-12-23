@@ -35,7 +35,7 @@ pub fn run() {
             secrets::secret_set,
             secrets::secret_delete,
             native::list_printers,
-            native::save_bytes,
+            native::save_file,
             rawprint::print_raw,
             rawprint::print_network
         ])

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from django.db import connection
+from django.db import OperationalError, connection
 from django.test import Client
 
 from catalog import services as catalog_services
@@ -236,3 +236,53 @@ def test_backfill_gives_old_rows_their_device_branch(ctx: dict[str, Any]) -> Non
     with tenant_context(ctx["tenant"].id):
         scopes = set(SyncLog.objects.filter(scope="branch").values_list("scope_id", flat=True))
     assert scopes == {str(ctx["branch"].id)}
+
+
+def test_each_operation_commits_on_its_own(
+    ctx: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """م٨: النقل ليس معاملة واحدة — عطل عابر في الثانية لا يُضيع الأولى، والقفل لا يُمسك بينهما."""
+    from sync.governance import govern as real
+
+    owner = _as(ctx, "owner")
+    first, second = sale_op(owner, invoice="INV-1"), sale_op(owner, invoice="INV-2")
+    depth: list[bool] = []
+
+    def flaky(*args: Any, **kw: Any) -> Any:
+        if str(args[3].operation_id) == second["operation_id"]:
+            depth.append("INV-1" in _committed_elsewhere(owner))
+            raise OperationalError("deadlock detected")
+        return real(*args, **kw)
+
+    monkeypatch.setattr("sync.push.govern", flaky)
+    client_error = Client(raise_request_exception=False)
+    r = client_error.post(
+        "/api/sync/push",
+        {
+            "protocol_version": PROTOCOL_VERSION,
+            "sync_epoch": owner["epoch"],
+            "request_id": str(uuid.uuid4()),
+            "operations": [first, second],
+        },
+        content_type="application/json",
+        headers=_h(owner["token"]),
+    )
+    assert r.status_code == 500
+    assert depth == [True]
+    monkeypatch.setattr("sync.push.govern", real)
+    # العابر لا يُحجر، والإعادة تُكمل ما بقي بلا تكرار
+    assert _push(owner, first, second) == [("duplicate", ""), ("accepted", "")]
+    with tenant_context(ctx["tenant"].id):
+        assert not QuarantinedOperation.objects.exists()
+
+
+def _committed_elsewhere(c: dict[str, Any]) -> list[str]:
+    """ما التُزم فعلاً كما يراه اتصال آخر بقاعدة البيانات."""
+    other = connection.copy()
+    try:
+        with other.cursor() as cur:
+            cur.execute("SELECT invoice_number FROM sales_sale")
+            return [row[0] for row in cur.fetchall()]
+    finally:
+        other.close()

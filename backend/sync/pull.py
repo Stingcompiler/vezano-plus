@@ -11,13 +11,12 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
-from django.db import InternalError, connection, transaction
+from django.db import transaction
 from django.utils import timezone
 
 from core.tenancy import require_tenant
@@ -27,26 +26,6 @@ from sync.models_log import AccessManifest, Snapshot, SyncLog
 from sync.push import PROTOCOL_VERSION, PushError
 from sync.reference import resolve
 from sync.scopes import CursorKey, readable_keys
-
-
-@contextmanager
-def repeatable_read() -> Iterator[None]:
-    """معاملة قراءة بعزل REPEATABLE READ (§٨.٧).
-
-    سياق المستأجر يفتح معاملة وينفّذ فيها استعلامات، وSET TRANSACTION يجب أن يسبق أول استعلام؛
-    لذلك نحاول ضبط العزل داخل savepoint: إن رُفض (معاملة جارية باستعلامات) تراجعنا عن الـsavepoint
-    واعتمدنا لقطة المعاملة الجارية نفسها — وهي معاملة واحدة أيضاً فيتحقق «الفهرس والمحتوى من
-    لقطة واحدة» ما دام العزل REPEATABLE READ مضبوطاً في مسار الإنتاج (DATABASES OPTIONS).
-    """
-    with transaction.atomic():
-        try:
-            with transaction.atomic():  # savepoint
-                with connection.cursor() as cur:
-                    cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        except InternalError:
-            pass  # استعلام سابق في المعاملة — نعتمد لقطتها
-        yield
-
 
 DEFAULT_PAGE_LIMIT = 200
 MAX_PAGE_LIMIT = 1000
@@ -145,8 +124,8 @@ def pull(*, device_id: uuid.UUID, branch_ids: list[str], envelope: Mapping[str, 
     cursors = _parse_cursors(envelope.get("cursors"), allowed)
     page = PullPage(PROTOCOL_VERSION, state.sync_epoch, str(envelope.get("request_id", "")))
 
-    # معاملة قراءة واحدة بعزل REPEATABLE READ: الفهرس والمحتوى من لقطة واحدة (§٨.٧)
-    with repeatable_read():
+    # الفهرس والمحتوى من لقطة واحدة (§٨.٧): المنادي يفتح `tenant_context(…, snapshot=True)`
+    with transaction.atomic():
         window_days = envelope.get("window_days")
         if window_days:
             floor = _window_floor(tenant_id, int(window_days), state.sync_counter)
@@ -221,16 +200,21 @@ def pull(*, device_id: uuid.UUID, branch_ids: list[str], envelope: Mapping[str, 
         # إسقاطات العمليات: الجزء المخوَّل للجهاز من كل عملية ظهرت في الصفحة
         op_ids = {m.operation_id for m in members.values()}
         allowed_scopes = {(k.scope, k.entity_group, k.scope_id) for k in allowed}
-        for op in Operation.unscoped.filter(tenant_id=tenant_id, id__in=op_ids).prefetch_related(
-            "members"
-        ):
+        operations = list(
+            Operation.unscoped.filter(tenant_id=tenant_id, id__in=op_ids).prefetch_related(
+                "members"
+            )
+        )
+        # استعلام واحد لفهرس أعضاء كل عمليات الصفحة — كان استعلاماً لكل عملية (حتى 1000)
+        logs = {
+            row.entity_id: row
+            for row in SyncLog.unscoped.filter(
+                tenant_id=tenant_id,
+                entity_id__in=[m.entity_id for op in operations for m in op.members.all()],
+            )
+        }
+        for op in operations:
             all_members = list(op.members.all())
-            logs = {
-                row.entity_id: row
-                for row in SyncLog.unscoped.filter(
-                    tenant_id=tenant_id, entity_id__in=[m.entity_id for m in all_members]
-                )
-            }
             authorized = [
                 m
                 for m in all_members
