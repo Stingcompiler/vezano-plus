@@ -139,6 +139,10 @@ def test_validation_and_email_to_owner(
     PlatformAnnouncement.objects.filter(id=a["id"]).update(starts_at=timezone.now())
     PlatformAnnouncement.objects.filter(id=a["id"]).update(status="scheduled")
     assert announce.deliver_due() == 1
+    # البريد من حلقة الموزّع لا من طلب المشغّل، ومرة واحدة ولو تكررت الدورة (م١٩)
+    assert mail.outbox == []
+    assert announce.send_due_emails() == 1
+    assert announce.send_due_emails() == 0
     assert len(mail.outbox) == 1 and mail.outbox[0].to == ["owner@shop.example"]
     assert "اشتراكك ينتهي قريباً." in str(mail.outbox[0].body)
     assert PlatformAnnouncement.objects.get(id=a["id"]).emailed_count == 1

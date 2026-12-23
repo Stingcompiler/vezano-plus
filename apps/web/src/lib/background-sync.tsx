@@ -66,7 +66,7 @@ export function BackgroundSync() {
           await pullPending();
           await refreshCatalog();
           await refreshParties();
-          await refreshBalances();
+          await refreshBalances(appRef.current.device?.branchId);
           // بعد السحب والمطابقة: ما خرج من نافذة الـ90 يوماً ويشمله رصيد الخادم (م١١)، مرة في اليوم
           await pruneLocal(getStorage());
         }

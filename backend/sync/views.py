@@ -19,6 +19,7 @@ from core import home
 from core.auth.sessions import report_pending
 from core.auth.tokens import AuthContext, RecoveryAuthentication
 from core.models import Device
+from core.numbering import next_number
 from core.permissions import can
 from core.scenario import faults
 from core.tenancy import tenant_context
@@ -427,10 +428,11 @@ class SupportReportView(APIView):
             if not viewer.is_owner:
                 return Response({"detail": "owner_required"}, status=status.HTTP_403_FORBIDDEN)
             now = timezone.now()
-            seq = SupportReport.objects.filter(tenant_id=auth.tenant_id).count() + 1
             report = SupportReport.objects.create(
                 tenant_id=auth.tenant_id,
-                reference=f"SUP-{now:%y%m%d}-{seq:04d}",
+                reference=next_number(
+                    SupportReport.objects.all(), "reference", lambda n: f"SUP-{now:%y%m%d}-{n:04d}"
+                ),
                 device=auth.device.id,
                 user=auth.user.id,
                 user_name=auth.user.display_name,

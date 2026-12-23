@@ -9,14 +9,15 @@ stamp=$(date -u +%Y%m%d-%H%M)
 file="/backups/vezano-${stamp}.dump"
 kind=nightly
 [ "$(date -u +%u)" = "5" ] && kind=weekly
-if pg_dump --format=custom --no-owner --file="$file" "$BACKUP_DATABASE_URL"; then
+if pg_dump --format=custom --no-owner --file="$file" "$BACKUP_DATABASE_URL" &&
+  pg_restore --list "$file" >/dev/null; then
   size=$(stat -c %s "$file")
   status=ok
   note="${BACKUP_NOTE:-pg_dump custom}"
 else
   size=0
   status=failed
-  note="pg_dump فشل — راجع سجل الحاوية"
+  note="pg_dump فشل أو الملف لا يُقرأ — راجع سجل الحاوية"
   rm -f "$file"
 fi
 uv run --no-sync python manage.py record_backup --kind "$kind" --size "$size" --status "$status" \

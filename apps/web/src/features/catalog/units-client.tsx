@@ -186,7 +186,12 @@ export function UnitsClient({ itemId }: { itemId: string }) {
         applyErrors(error);
         return;
       }
-      if (response.ok && data) {
+      if (!response.ok) {
+        // المعامل للمالك ومدير الفرع وأمين المخزن (م١٤): رفض الخادم يُقال، لا زرّ بلا أثر
+        setErrors([{ key: "factor_milli", field: "", msg: "لم يُنفَّذ", why: "", fix: "" }]);
+        return;
+      }
+      if (data) {
         const c = data as unknown as Card;
         setCard(c);
         void keepLocalItem(c); // 0005 §٢٨٠: باركود الوحدة إلى نسخة الجهاز

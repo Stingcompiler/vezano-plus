@@ -574,6 +574,12 @@
               }
             },
             "description": ""
+          },
+          "401": {
+            "description": "No response body"
+          },
+          "429": {
+            "description": "No response body"
           }
         }
       }
@@ -11122,6 +11128,19 @@
       "post": {
         "operationId": "public_beacon_create",
         "description": "زيارة صفحة عامة. 204 دائماً — الرفض (آلي، سقف) لا يُعلَن لمن يرسل.",
+        "tags": ["public"],
+        "security": [{}],
+        "responses": {
+          "204": {
+            "description": "No response body"
+          }
+        }
+      }
+    },
+    "/api/public/client-error": {
+      "post": {
+        "operationId": "public_client_error_create",
+        "description": "بلاغ شاشة سقطت عند المستخدم (مراجعة 2026-12-23 م٢٢) — سطر واحد في سجلّ الخادم.\n\nبلا جلسة لأن السقوط قد يسبقها، فالمحتوى غير موثوق: أطوال محدودة، وبلا أسطر جديدة تزوّر سطراً في\nالسجلّ، وحدّ لكل عنوان. الردّ 204 دائماً: العميل لا ينتظره.",
         "tags": ["public"],
         "security": [{}],
         "responses": {
