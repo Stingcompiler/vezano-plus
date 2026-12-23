@@ -175,7 +175,7 @@ export default function UnitsScreen() {
         return;
       }
       if (!response.ok) {
-        setErrors([{ key: "factor_milli", field: "", msg: tx(T, "لم يُنفَّذ"), why: "", fix: "" }]); // رفض الدور يُقال (م١٤)
+        setErrors([{ key: "factor_milli", field: "", msg: tx(T, "لم يُنفَّذ"), why: [], fix: "" }]); // رفض الدور يُقال (م١٤)
         return;
       }
       if (data) {
