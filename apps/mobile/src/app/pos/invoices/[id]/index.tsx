@@ -1,5 +1,12 @@
 import { formatMinorShort, formatQty, hhmm } from "@sting/app-core";
-import { type LocalSale, readSale, unitDisplay } from "@sting/sync-core";
+import {
+  type LocalSale,
+  readRemoteSale,
+  readReversal,
+  readSale,
+  seesOtherDevices,
+  unitDisplay,
+} from "@sting/sync-core";
 import { tx } from "@sting/texts";
 import {
   AppText,
@@ -15,6 +22,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 
 import { dayLabel, localDateSuspect, type RowSync } from "@/lib/invoices";
+import { readShiftContext } from "@/lib/pos";
 import { useSession } from "@/lib/session";
 import { getStorage } from "@/lib/storage";
 
@@ -31,7 +39,8 @@ type BankState = "" | "pending" | "matched" | "not_arrived";
 interface Detail {
   readonly sale: LocalSale;
   readonly sync: RowSync;
-  readonly source: "local" | "server";
+  /** `pulled`: نسخة مسحوبة من جهاز آخر حين لا يُجيب الخادم — تُقرأ ولا تُردّ ولا تُطبع. */
+  readonly source: "local" | "server" | "pulled";
   /** وضع التحويل وسبب الخصم من الخادم (S-07، S-15؛ 0005 §٢٩٦). */
   readonly bankState?: BankState;
   readonly bankReference?: string;
@@ -86,9 +95,10 @@ export default function InvoiceDetail() {
       if (local) {
         const op = await storage.read((t) => t.getOperation(local.operation_id));
         const st = op?.state ?? "local";
+        const confirmed = (await readReversal(storage, id)) ? "reversed" : "synced";
         setDetail({
           sale: local,
-          sync: st === "synced" ? "synced" : st === "pending" ? "pending" : "local",
+          sync: st === "synced" ? confirmed : st === "pending" ? "pending" : "local",
           source: "local",
         });
         // المحلي أولاً، ثم يُسأل الخادم عن العكس: فاتورة ألغاها مستند عكسي لا تُعرض للمرتجع (S-06)
@@ -110,6 +120,18 @@ export default function InvoiceDetail() {
         }
         return;
       }
+      const pulled = async (): Promise<Detail | null> => {
+        if (
+          !seesOtherDevices(
+            (await readShiftContext(storage, { deviceId: null, userId: null }))?.roleCode,
+          )
+        )
+          return null;
+        const r = await readRemoteSale(storage, id);
+        return r
+          ? { sale: r.sale, sync: r.reversal ? "reversed" : "synced", source: "pulled" }
+          : null;
+      };
       try {
         const { data, response } = await api.GET("/api/sales/{sale_id}", {
           params: { path: { sale_id: id } },
@@ -117,7 +139,8 @@ export default function InvoiceDetail() {
         const body = data as unknown as (LocalSale & ServerExtra) | undefined;
         if (!response.ok || !body) {
           setFailed(true);
-          return setDetail(null);
+          // رفض الخادم (نطاق الكاشير، فاتورة غير موجودة) جواب — لا يُستبدل بالمسحوب
+          return setDetail(response.status >= 500 ? await pulled() : null);
         }
         setDetail({
           sale: body,
@@ -127,7 +150,7 @@ export default function InvoiceDetail() {
         });
       } catch {
         setFailed(true);
-        setDetail(null);
+        setDetail(await pulled());
       }
     })();
   }, [api, id]);
@@ -206,7 +229,7 @@ export default function InvoiceDetail() {
             trailing={<M>{formatMinorShort(detail.uncollected ?? "0")}</M>}
           />
         ) : null}
-        {detail.source === "local" && localDateSuspect(s) ? (
+        {detail.source !== "server" && localDateSuspect(s) ? (
           <ListRow title={tx(T, "تاريخ مشكوك فيه")} trailing={<M>{s.business_date}</M>} />
         ) : null}
         <ListRow title={tx(T, "المنفّذ")} trailing={<AppText>{s.user_name}</AppText>} last />
@@ -224,12 +247,14 @@ export default function InvoiceDetail() {
         ))}
       </GroupedList>
 
-      <Button
-        label={tx(T, "إعادة طباعة نسخة")}
-        variant="secondary"
-        onPress={() => router.push({ pathname: "/pos/receipt/[id]", params: { id: s.id } })}
-      />
-      {sync !== "reversed" ? (
+      {detail.source !== "pulled" ? (
+        <Button
+          label={tx(T, "إعادة طباعة نسخة")}
+          variant="secondary"
+          onPress={() => router.push({ pathname: "/pos/receipt/[id]", params: { id: s.id } })}
+        />
+      ) : null}
+      {sync !== "reversed" && detail.source !== "pulled" ? (
         <Button
           label={tx(T, "مرتجع كلي أو جزئي")}
           variant="secondary"

@@ -25,6 +25,7 @@ import {
   localDay,
   localInvoiceRows,
   matchesQuery,
+  pulledInvoiceRows,
   type Range,
   type ServerSale,
   serverInvoiceRow,
@@ -53,6 +54,7 @@ export default function Invoices() {
   const [syncFilter, setSyncFilter] = useState<SyncFilter>("all");
   const [local, setLocal] = useState<InvoiceRow[] | null>(null);
   const [server, setServer] = useState<InvoiceRow[]>([]);
+  const [pulled, setPulled] = useState<InvoiceRow[]>([]);
   const [offline, setOffline] = useState(false);
   // البحث والمدى المخصّص (S-15؛ 0005 §٢٩٦) — نظير الويب
   const [query, setQuery] = useState("");
@@ -68,6 +70,7 @@ export default function Invoices() {
   useFocusEffect(
     useCallback(() => {
       void localInvoiceRows().then(setLocal);
+      void pulledInvoiceRows().then(setPulled);
       if (range === "custom" && !customOk) return;
       void api
         .GET("/api/sales", {
@@ -93,6 +96,7 @@ export default function Invoices() {
 
   const rows = useMemo(() => {
     const byId = new Map<string, InvoiceRow>();
+    for (const r of pulled) byId.set(r.id, r);
     for (const r of server) byId.set(r.id, r);
     for (const r of local ?? []) byId.set(r.id, r);
     const startOfDay = new Date().setHours(0, 0, 0, 0);
@@ -107,7 +111,7 @@ export default function Invoices() {
       .filter((r) => inRange(r) && matchesQuery(r, q))
       .filter((r) => (syncFilter === "pending" ? r.sync === "local" || r.sync === "pending" : true))
       .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
-  }, [local, server, range, syncFilter, q, from, to, customOk]);
+  }, [local, server, pulled, range, syncFilter, q, from, to, customOk]);
 
   const state =
     local === null ? "loading" : offline ? "offline" : rows.length === 0 ? "empty" : "ready";

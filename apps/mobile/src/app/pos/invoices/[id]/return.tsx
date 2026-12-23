@@ -7,6 +7,7 @@ import {
   type LocalShift,
   readOpenShift,
   readReturnHistory,
+  readReversal,
   readSale,
   type ReturnCondition,
   type ReturnHistory,
@@ -115,7 +116,10 @@ export default function Return() {
       } catch {
         server = null;
       }
-      setReversed(server?.sync_state === "reversed");
+      // الخادم إن أجاب، وإلا فما سحبه الجهاز من إلغاءات
+      setReversed(
+        server ? server.sync_state === "reversed" : (await readReversal(storage, id)) !== null,
+      );
       // تحويل «لم يصل» يُردّ خصماً لا مالاً — يعرفه الخادم وحده (0005 §٢٩٩)
       setHistory(
         await readReturnHistory(

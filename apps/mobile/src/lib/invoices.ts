@@ -1,5 +1,12 @@
-import { type LocalSale, readSales } from "@sting/sync-core";
+import {
+  type LocalSale,
+  readRemoteSales,
+  readReversals,
+  readSales,
+  seesOtherDevices,
+} from "@sting/sync-core";
 
+import { readShiftContext } from "@/lib/pos";
 import { getStorage } from "@/lib/storage";
 
 export type RowSync = "local" | "pending" | "synced" | "reversed";
@@ -39,26 +46,44 @@ export function localDateSuspect(s: LocalSale): boolean {
   return Math.abs(dayOf(d) - dayOf(bd)) > 86_400_000;
 }
 
+const saleRow = (s: LocalSale, sync: RowSync, source: InvoiceRow["source"]): InvoiceRow => ({
+  id: s.id,
+  number: s.invoice_number,
+  occurredAt: s.occurred_at,
+  partyName: s.party_name,
+  totalMinor: s.total_minor,
+  bankMinor: s.bank_minor,
+  sync,
+  dateSuspect: localDateSuspect(s),
+  source,
+});
+
 export async function localInvoiceRows(): Promise<InvoiceRow[]> {
   const storage = await getStorage();
   const sales = await readSales(storage);
+  const reversals = await readReversals(storage);
   const out: InvoiceRow[] = [];
   for (const s of sales) {
     const op = await storage.read((t) => t.getOperation(s.operation_id));
     const st = op?.state ?? "local";
-    out.push({
-      id: s.id,
-      number: s.invoice_number,
-      occurredAt: s.occurred_at,
-      partyName: s.party_name,
-      totalMinor: s.total_minor,
-      bankMinor: s.bank_minor,
-      sync: st === "synced" ? "synced" : st === "pending" ? "pending" : "local",
-      dateSuspect: localDateSuspect(s),
-      source: "local",
-    });
+    const confirmed = reversals.has(s.id) ? "reversed" : "synced";
+    out.push(
+      saleRow(s, st === "synced" ? confirmed : st === "pending" ? "pending" : "local", "local"),
+    );
   }
   return out;
+}
+
+/** ما سحبه الجهاز من فواتير الأجهزة الأخرى في فرعه، لمن يراها على الخادم (docs/device-data-sync.md). */
+export async function pulledInvoiceRows(): Promise<InvoiceRow[]> {
+  const storage = await getStorage();
+  if (
+    !seesOtherDevices((await readShiftContext(storage, { deviceId: null, userId: null }))?.roleCode)
+  )
+    return [];
+  return (await readRemoteSales(storage)).map((r) =>
+    saleRow(r.sale, r.reversal ? "reversed" : "synced", "server"),
+  );
 }
 
 export const serverInvoiceRow = (s: ServerSale): InvoiceRow => ({

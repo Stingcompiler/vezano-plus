@@ -12,6 +12,8 @@ export * from "./snapshots";
 export * from "./pull-apply";
 export * from "./remote-docs";
 export * from "./puller";
+export * from "./remote-read";
+export * from "./prune-local";
 export * from "./balances-refresh";
 export * from "./epoch";
 export * from "./pruning";

@@ -1,6 +1,12 @@
 "use client";
 
-import { type LocalSale, readSales } from "@sting/sync-core";
+import {
+  type LocalSale,
+  readRemoteSales,
+  readReversals,
+  readSales,
+  seesOtherDevices,
+} from "@sting/sync-core";
 import { Button, formatMinor, Frame, Notice, Status, Table, TextField } from "@sting/ui-web";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -140,29 +146,52 @@ export function SyncCell({ sync }: { sync: RowSync }) {
   );
 }
 
+const saleRow = (s: LocalSale, sync: RowSync, source: Row["source"]): Row => ({
+  id: s.id,
+  number: s.invoice_number,
+  occurredAt: s.occurred_at,
+  partyName: s.party_name,
+  totalMinor: s.total_minor,
+  cashMinor: s.cash_minor,
+  bankMinor: s.bank_minor,
+  creditMinor: s.credit_minor,
+  sync,
+  dateSuspect: localDateSuspect(s),
+  deviceName: "",
+  source,
+});
+
 async function localRows(): Promise<Row[]> {
   const storage = getStorage();
   const sales = await readSales(storage);
+  const reversals = await readReversals(storage);
   const out: Row[] = [];
   for (const s of sales) {
     const op = await storage.read((tx) => tx.getOperation(s.operation_id));
     const st = op?.state ?? "local";
-    out.push({
-      id: s.id,
-      number: s.invoice_number,
-      occurredAt: s.occurred_at,
-      partyName: s.party_name,
-      totalMinor: s.total_minor,
-      cashMinor: s.cash_minor,
-      bankMinor: s.bank_minor,
-      creditMinor: s.credit_minor,
-      sync: st === "synced" ? "synced" : st === "pending" ? "pending" : "local",
-      dateSuspect: localDateSuspect(s),
-      deviceName: "",
-      source: "local",
-    });
+    const reversed = reversals.has(s.id);
+    out.push(
+      saleRow(
+        s,
+        st === "synced"
+          ? reversed
+            ? "reversed"
+            : "synced"
+          : st === "pending"
+            ? "pending"
+            : "local",
+        "local",
+      ),
+    );
   }
   return out;
+}
+
+/** ما سحبه الجهاز من فواتير الأجهزة الأخرى في فرعه — يُرى بلا اتصال (docs/device-data-sync.md). */
+async function pulledRows(): Promise<Row[]> {
+  return (await readRemoteSales(getStorage())).map((r) =>
+    saleRow(r.sale, r.reversal ? "reversed" : "synced", "server"),
+  );
 }
 
 const serverRow = (s: ServerSale): Row => ({
@@ -236,6 +265,7 @@ export function InvoicesClient() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [local, setLocal] = useState<readonly Row[] | null>(null);
+  const [pulled, setPulled] = useState<readonly Row[]>([]);
   const [data, setData] = useState<ListData | null>(null);
   const [cached, setCached] = useState<ListData | null>(null);
   const [failed, setFailed] = useState(false);
@@ -300,6 +330,14 @@ export function InvoicesClient() {
     })();
   }, [router]);
 
+  // يُعاد عند انقطاع الاتصال: ما سُحب والشاشة مفتوحة هو ما بقي من فواتير غيره
+  useEffect(() => {
+    void (async () => {
+      const ctx = await readShiftContext(getStorage(), appRef.current);
+      setPulled(seesOtherDevices(ctx?.roleCode) ? await pulledRows() : []);
+    })();
+  }, [online]);
+
   // الكتابة في البحث لا تطلب الخادم مع كل حرف
   useEffect(() => {
     const t = setTimeout(() => setQ(query.trim()), 300);
@@ -312,6 +350,7 @@ export function InvoicesClient() {
 
   const server = data ?? cached;
   const localIds = new Set((local ?? []).map((r) => r.id));
+  const serverIds = new Set((server?.rows ?? []).map((r) => r.id));
   const sinceMs = dayOf(now) - (range === "week" ? 6 : 0) * 86_400_000;
   const inRange = (r: Row) =>
     range === "custom"
@@ -323,6 +362,7 @@ export function InvoicesClient() {
   let rows: Row[] = [
     ...(local ?? []),
     ...(server?.rows ?? []).filter((s) => !localIds.has(s.id)).map(serverRow),
+    ...pulled.filter((r) => !serverIds.has(r.id)),
   ]
     .filter((r) => inRange(r) && matchesQuery(r, q))
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));

@@ -20,10 +20,16 @@ export interface LocalSeed {
   readonly credit?: string;
 }
 
-export async function seed(page: Page, sales: readonly LocalSeed[], cache?: unknown) {
+export async function seed(
+  page: Page,
+  sales: readonly LocalSeed[],
+  cache?: unknown,
+  roleCode = "cashier",
+  pulls = false,
+) {
   await openSeedPage(page);
   await page.evaluate(
-    async ({ sales, cache, openedAt }) => {
+    async ({ sales, cache, openedAt, roleCode, pulls }) => {
       const req = indexedDB.open("sting-bootstrap");
       const db = await new Promise<IDBDatabase>((res, rej) => {
         req.onsuccess = () => res(req.result);
@@ -44,6 +50,8 @@ export async function seed(page: Page, sales: readonly LocalSeed[], cache?: unkn
           }),
         });
         meta.put({ key: "sync_epoch", value: "epoch-A" });
+        // جهاز مُجهَّز: المزامنة في الخلفية (والسحب فيها) لا تعمل قبله
+        if (pulls) meta.put({ key: "device.setup", value: "done" });
         meta.put({
           key: "shift.context",
           value: JSON.stringify({
@@ -56,6 +64,7 @@ export async function seed(page: Page, sales: readonly LocalSeed[], cache?: unkn
             userId: "u1",
             userName: "سميرة ع.",
             roleName: "كاشير",
+            roleCode,
           }),
         });
         if (cache) meta.put({ key: "sales.list_cache", value: JSON.stringify(cache) });
@@ -115,7 +124,7 @@ export async function seed(page: Page, sales: readonly LocalSeed[], cache?: unkn
       });
       db.close();
     },
-    { sales, cache: cache ?? null, openedAt: new Date().toISOString() },
+    { sales, cache: cache ?? null, openedAt: new Date().toISOString(), roleCode, pulls },
   );
 }
 
