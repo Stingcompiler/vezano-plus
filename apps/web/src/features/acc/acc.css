@@ -7,6 +7,11 @@
   justify-items: center;
   padding-block: var(--layout-pagePadding);
 }
+.acc-crash {
+  max-inline-size: 480px;
+  margin: 15vh auto 0;
+  padding: var(--layout-pagePadding);
+}
 .acc-card {
   inline-size: min(100%, 460px);
   background: var(--color-surface-card);

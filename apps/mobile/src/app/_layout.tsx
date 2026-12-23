@@ -17,10 +17,14 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { BrandBar } from "@/components/brand-bar";
+import { Crash } from "@/components/crash";
 import { BackgroundSync } from "@/lib/background-sync";
 import { LockGuard } from "@/lib/nav";
 import { restoreTheme } from "@/lib/theme";
 import { SessionProvider } from "@/lib/session";
+
+/** expo-router يعرضها مكان الشاشة الساقطة (م٢٢) */
+export const ErrorBoundary = Crash;
 
 void SplashScreen.preventAutoHideAsync();
 // المظهر المختار (☾/☀) قبل أول رسم، كـ`vz-theme` في الويب
