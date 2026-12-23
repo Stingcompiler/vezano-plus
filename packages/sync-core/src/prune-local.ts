@@ -11,6 +11,7 @@ import type { ProjectionRow, StoragePort, StoredOperation } from "@sting/platfor
 
 import { RESTORE_HELD_META, RESTORE_PROGRESS_META } from "./backup";
 import { COUNT_SESSION_PREFIX } from "./count-local";
+import { coveredBySeq, partyCoverage } from "./coverage";
 import { EPOCH_KEY } from "./epoch";
 import { GOODS_RECEIPT_PREFIX } from "./goods-receipt-local";
 import { PARTIES_MATCH_META } from "./parties-list";
@@ -222,10 +223,11 @@ async function planUnits(
         r.value,
       ]),
     );
-    const asOf = new Map(
+    const epoch = await tx.getMeta(EPOCH_KEY);
+    const coverage = new Map(
       (await tx.listProjections(PARTY_PREFIX)).map((r) => [
         r.key.slice(PARTY_PREFIX.length),
-        text(((r.value["payload"] ?? r.value) as Record<string, unknown>)["balance_as_of"]),
+        partyCoverage(r, epoch),
       ]),
     );
 
@@ -307,8 +309,9 @@ async function planUnits(
       if (latest >= cutoff) continue;
       // رصيد الخادم المحفوظ يشمل كل أثر في الوحدة، فالمعروض قبل الحذف وبعده رقم واحد
       const covered = list.every((o) => {
-        const at = asOf.get(head(o, "party_id"));
-        return !at || Date.parse(at) >= latest;
+        const cover = coverage.get(head(o, "party_id"));
+        if (!cover?.asOf) return true;
+        return coveredBySeq(o, cover) ?? Date.parse(cover.asOf) >= latest;
       });
       if (!covered) continue;
 

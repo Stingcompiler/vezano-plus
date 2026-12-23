@@ -16,6 +16,7 @@ export * from "./remote-read";
 export * from "./prune-local";
 export * from "./balances-refresh";
 export * from "./epoch";
+export * from "./coverage";
 export * from "./pruning";
 export * from "./receipt-local";
 export * from "./bootstrap";

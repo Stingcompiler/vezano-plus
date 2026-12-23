@@ -5,6 +5,8 @@
  */
 import type { StoragePort } from "@sting/platform";
 
+import { coveredByServer, partyCoverage, type PartyCoverage } from "./coverage";
+import { EPOCH_KEY } from "./epoch";
 import { type LocalParty, PARTY_PREFIX } from "./parties-local";
 import { type LocalReceipt, RECEIPT_PREFIX } from "./receipt-local";
 import { PARTIES_DIRTY_META } from "./remote-docs";
@@ -33,7 +35,12 @@ export async function storeParties(
       const { id, ...rest } = r;
       const existing = await tx.getProjection(PARTY_PREFIX + id);
       const prev = existing?.value ?? {};
-      await tx.putProjection({ key: PARTY_PREFIX + id, value: { ...prev, ...rest, id } });
+      // رصيد جديد بلا رقم (خادم أقدم) لا يرث رقم الرصيد الذي حلّ محله
+      const mark =
+        r.balance_as_of !== undefined && r.balance_seq === undefined
+          ? { balance_seq: "", balance_epoch: "" }
+          : {};
+      await tx.putProjection({ key: PARTY_PREFIX + id, value: { ...prev, ...rest, ...mark, id } });
     }
     await tx.putMeta(PARTIES_MATCH_META, asOf);
   });
@@ -43,7 +50,7 @@ export async function readPartiesMatchedAt(storage: StoragePort): Promise<string
   return (await storage.read((tx) => tx.getMeta(PARTIES_MATCH_META))) ?? null;
 }
 
-/** المعلّق على هذا الجهاز لكل طرف: آجل البيع بعد وقت تغطية رصيده الخادمي أو غير المؤكَّد (ACC-02). */
+/** المعلّق على هذا الجهاز لكل طرف: ما لا يشمله رصيده الخادمي (`coverage.ts`، ACC-02). */
 export async function readPendingCreditByParty(
   storage: StoragePort,
 ): Promise<Map<string, { readonly pendingMinor: bigint; readonly count: number }>> {
@@ -52,20 +59,15 @@ export async function readPendingCreditByParty(
     const sales = (await tx.listProjections(SALE_PREFIX))
       .map((r) => r.value as unknown as LocalSale)
       .filter((s) => s.party_id && BigInt(s.credit_minor) > 0n);
-    const asOfByParty = new Map<string, string>();
-    for (const s of sales) {
-      if (asOfByParty.has(s.party_id)) continue;
-      const row = await tx.getProjection(PARTY_PREFIX + s.party_id);
-      asOfByParty.set(
-        s.party_id,
-        (row?.value as { balance_as_of?: string } | undefined)?.balance_as_of ?? "",
-      );
+    const epoch = await tx.getMeta(EPOCH_KEY);
+    const coverage = new Map<string, PartyCoverage>();
+    for (const { party_id } of sales) {
+      if (coverage.has(party_id)) continue;
+      coverage.set(party_id, partyCoverage(await tx.getProjection(PARTY_PREFIX + party_id), epoch));
     }
     for (const s of sales) {
       const op = await tx.getOperation(s.operation_id);
-      const asOf = asOfByParty.get(s.party_id) ?? "";
-      const covered = op?.state === "synced" && (!asOf || s.occurred_at <= asOf);
-      if (covered) continue;
+      if (coveredByServer(op, s.occurred_at, coverage.get(s.party_id)!)) continue;
       const cur = out.get(s.party_id) ?? { pendingMinor: 0n, count: 0 };
       out.set(s.party_id, {
         pendingMinor: cur.pendingMinor + BigInt(s.credit_minor),
@@ -78,15 +80,12 @@ export async function readPendingCreditByParty(
       // سند الصرف لمورد لا يمسّ ذمّة العميل (0005 §٢٨٤)
       .filter((r) => r.method === "cash" && r.kind !== "payment");
     for (const r of receipts) {
-      let asOf = asOfByParty.get(r.party_id);
-      if (asOf === undefined) {
-        const row = await tx.getProjection(PARTY_PREFIX + r.party_id);
-        asOf = (row?.value as { balance_as_of?: string } | undefined)?.balance_as_of ?? "";
-        asOfByParty.set(r.party_id, asOf);
+      let cover = coverage.get(r.party_id);
+      if (!cover) {
+        cover = partyCoverage(await tx.getProjection(PARTY_PREFIX + r.party_id), epoch);
+        coverage.set(r.party_id, cover);
       }
-      const op = await tx.getOperation(r.operation_id);
-      const covered = op?.state === "synced" && (!asOf || r.occurred_at <= asOf);
-      if (covered) continue;
+      if (coveredByServer(await tx.getOperation(r.operation_id), r.occurred_at, cover)) continue;
       const cur = out.get(r.party_id) ?? { pendingMinor: 0n, count: 0 };
       const effect = r.kind === "receipt" ? -BigInt(r.amount_minor) : BigInt(r.amount_minor);
       out.set(r.party_id, { pendingMinor: cur.pendingMinor + effect, count: cur.count + 1 });
@@ -96,15 +95,12 @@ export async function readPendingCreditByParty(
       .map((r) => r.value as unknown as LocalReturn)
       .filter((r) => r.party_id && BigInt(r.credit_minor || "0") > 0n);
     for (const r of returns) {
-      let asOf = asOfByParty.get(r.party_id);
-      if (asOf === undefined) {
-        const row = await tx.getProjection(PARTY_PREFIX + r.party_id);
-        asOf = (row?.value as { balance_as_of?: string } | undefined)?.balance_as_of ?? "";
-        asOfByParty.set(r.party_id, asOf);
+      let cover = coverage.get(r.party_id);
+      if (!cover) {
+        cover = partyCoverage(await tx.getProjection(PARTY_PREFIX + r.party_id), epoch);
+        coverage.set(r.party_id, cover);
       }
-      const op = await tx.getOperation(r.operation_id);
-      const covered = op?.state === "synced" && (!asOf || r.occurred_at <= asOf);
-      if (covered) continue;
+      if (coveredByServer(await tx.getOperation(r.operation_id), r.occurred_at, cover)) continue;
       const cur = out.get(r.party_id) ?? { pendingMinor: 0n, count: 0 };
       out.set(r.party_id, {
         pendingMinor: cur.pendingMinor - BigInt(r.credit_minor),
@@ -158,8 +154,15 @@ export async function refreshLocalParties(
     // من لا يرى المال تصله الأسماء بأرصدة فارغة: لا تمحو ما نزل مع تجهيز الجهاز
     const rows = list.rows.map((r) => {
       if (r.balance_minor !== "") return r;
-      const { balance_minor, balance_as_of, supplier_owed_minor, ...names } = r;
-      void [balance_minor, balance_as_of, supplier_owed_minor];
+      const {
+        balance_minor,
+        balance_as_of,
+        balance_seq,
+        balance_epoch,
+        supplier_owed_minor,
+        ...names
+      } = r;
+      void [balance_minor, balance_as_of, balance_seq, balance_epoch, supplier_owed_minor];
       return names as ServerParty;
     });
     await storeParties(storage, rows, list.as_of);

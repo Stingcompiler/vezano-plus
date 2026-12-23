@@ -385,6 +385,18 @@ describe.each([
     expect([...(await readPendingCreditByParty(s))]).toEqual(before);
   });
 
+  it.each([
+    ["رقم الرصيد قبل البيع ووقته بعده: يبقى", "1", daysAgo(0), 0],
+    ["رقم الرصيد يشمل الوردية ووقته قبلها: يُحذف", "999999", daysAgo(125), 1],
+  ])("التغطية بالرقم لا بالوقت — %s", async (_case, seq, asOf, units) => {
+    const { s } = await ready();
+    const mark = { balance_seq: seq, balance_epoch: E1 };
+    await storeParties(s, [{ ...party("p1", "0", asOf), ...mark }], daysAgo(0));
+    const before = [...(await readPendingCreditByParty(s))];
+    expect(await pruneLocal(s, now)).toMatchObject({ units });
+    expect([...(await readPendingCreditByParty(s))]).toEqual(before);
+  });
+
   it("مرتجع قديم لفاتورة باقية يبقى: الكمية نفسها لا تُردّ مرتين", async () => {
     const s = make();
     const a = await openShift(s, "a", 120);

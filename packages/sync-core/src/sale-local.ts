@@ -9,6 +9,8 @@
 import { parseUnitFactor, toBaseQtyMilli } from "@sting/domain";
 import type { StoragePort, StoredOperation } from "@sting/platform";
 
+import { coveredByServer, partyCoverage } from "./coverage";
+import { EPOCH_KEY } from "./epoch";
 import { formatInvoiceNumber, INVOICE_SEQ_META, type InvoiceNumberParts } from "./invoice-number";
 import { saveOperation } from "./local-save";
 import { PARTY_PREFIX } from "./parties-local";
@@ -434,16 +436,15 @@ export async function readPartyPendingCredit(
     const rows = (await tx.listProjections(SALE_PREFIX))
       .map((r) => r.value as unknown as LocalSale)
       .filter((s) => s.party_id === partyId && BigInt(s.credit_minor) > 0n);
-    // الرصيد الخادمي يغطّي حتى `balance_as_of`؛ بيع بعده يُضاف ولو أكّده الخادم — فالرقم لا يتراجع
+    // الرصيد الخادمي يغطّي حتى `balance_seq` (`coverage.ts`)؛ بيع بعده يُضاف ولو أكّده الخادم — فالرقم لا يتراجع
     // بعد المزامنة ثم يقفز عند المطابقة التالية (ACC-02، §١٤.١)
     const partyRow = await tx.getProjection(PARTY_PREFIX + partyId);
-    const asOf = (partyRow?.value as { balance_as_of?: string } | undefined)?.balance_as_of ?? "";
+    const coverage = partyCoverage(partyRow, await tx.getMeta(EPOCH_KEY));
     let pending = 0n;
     let count = 0;
     for (const s of rows) {
       const op = await tx.getOperation(s.operation_id);
-      const covered = op?.state === "synced" && (!asOf || s.occurred_at <= asOf);
-      if (covered) continue;
+      if (coveredByServer(op, s.occurred_at, coverage)) continue;
       pending += BigInt(s.credit_minor);
       count += 1;
     }
@@ -455,8 +456,7 @@ export async function readPartyPendingCredit(
       .filter((r) => r.party_id === partyId && r.method === "cash" && r.kind !== "payment");
     for (const r of receipts) {
       const op = await tx.getOperation(r.operation_id);
-      const covered = op?.state === "synced" && (!asOf || r.occurred_at <= asOf);
-      if (covered) continue;
+      if (coveredByServer(op, r.occurred_at, coverage)) continue;
       pending += r.kind === "receipt" ? -BigInt(r.amount_minor) : BigInt(r.amount_minor);
       count += 1;
     }

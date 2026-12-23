@@ -8,7 +8,7 @@ import math
 import secrets
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -30,6 +30,7 @@ from parties.models import (
     StatementExport,
     normalize_phone,
 )
+from sync.models import SyncState
 from sync.reference import log_reference
 
 #: رصيد الطرف بالوحدة الصغرى (موجب = عليه) — تسجّله PTY من الدفتر؛ حتى ذلك الحين صفر بصدق
@@ -68,11 +69,30 @@ def market_linked_ids(ids: list[uuid.UUID]) -> set[uuid.UUID]:
 
 
 @dataclass(frozen=True)
+class BalanceMark:
+    """عدّاد المزامنة لحظة حساب الرصيد وجيله. الجهاز يعدّ عمليته المؤكدة داخل الرصيد إن كان رقمها
+    عنده أو قبله، لا بمقارنة ساعته بساعة الخادم. فارغ = لا رقم يصدق على الرصيد، فيعود إلى الوقت."""
+
+    seq: str = ""
+    epoch: str = ""
+
+
+def _balance_mark(tenant_id: uuid.UUID) -> BalanceMark:
+    row = (
+        SyncState.unscoped.filter(tenant_id=tenant_id)
+        .values_list("sync_counter", "sync_epoch")
+        .first()
+    )
+    return BalanceMark(str(row[0]), row[1]) if row else BalanceMark()
+
+
+@dataclass(frozen=True)
 class PartyFigures:
     balance_minor: int
     supplier_owed_minor: int
     last_sale_at: datetime | None
     market_linked: bool = False
+    mark: BalanceMark = BalanceMark()
 
 
 def identity_map(parties: list[Party]) -> dict[uuid.UUID, list[uuid.UUID]]:
@@ -95,12 +115,25 @@ def identity_map(parties: list[Party]) -> dict[uuid.UUID, list[uuid.UUID]]:
 
 
 def party_figures(parties: list[Party]) -> dict[uuid.UUID, PartyFigures]:
-    """رصيد العميل و«له علينا» وآخر بيع لعدة أطراف بعدد ثابت من الاستعلامات — بدل استعلامات لكل
-    طرف في القوائم والرئيسية والتقرير والإشعار اليومي. النتيجة تطابق `balance_minor` و
-    `supplier_owed_minor` و`last_sale_at` طرفاً طرفاً."""
+    """الأرقام مع عدّاد المزامنة الذي تصدق عنده (`BalanceMark`).
+
+    العدّاد يُقرأ قبل الأرقام وبعدها: كل عملية جهاز ترفعه في معاملتها، فتساويهما يعني أن كل استعلام
+    بينهما رأى العمليات نفسها ولو كان لكل استعلام لقطته (READ COMMITTED). وإن اختلفا فلا رقم.
+    القوائم والبطاقة تُقرأ بـ`tenant_context(…, snapshot=True)` فيتساويان دائماً."""
     parties = list(parties)
     if not parties:
         return {}
+    before = _balance_mark(parties[0].tenant_id)
+    figures = _party_figures(parties)
+    if not before.seq or _balance_mark(parties[0].tenant_id) != before:
+        return figures
+    return {pid: replace(f, mark=before) for pid, f in figures.items()}
+
+
+def _party_figures(parties: list[Party]) -> dict[uuid.UUID, PartyFigures]:
+    """رصيد العميل و«له علينا» وآخر بيع لعدة أطراف بعدد ثابت من الاستعلامات — بدل استعلامات لكل
+    طرف في القوائم والرئيسية والتقرير والإشعار اليومي. النتيجة تطابق `balance_minor` و
+    `supplier_owed_minor` و`last_sale_at` طرفاً طرفاً."""
     complete = (
         len(BULK_BALANCE_PROVIDERS) == len(BALANCE_PROVIDERS)
         and len(BULK_SUPPLIER_OWED_PROVIDERS) == len(SUPPLIER_OWED_PROVIDERS)
@@ -157,7 +190,7 @@ def _iso(dt: datetime | None) -> str:
 
 
 def party_payload(party: Party, figures: PartyFigures | None = None) -> dict[str, Any]:
-    f = figures or PartyFigures(balance_minor(party), 0, last_sale_at(party))
+    f = figures or party_figures([party])[party.id]
     return {
         "id": str(party.id),
         "name": party.name,
@@ -173,6 +206,9 @@ def party_payload(party: Party, figures: PartyFigures | None = None) -> dict[str
         "balance_minor": str(f.balance_minor),
         # وقت تغطية الرصيد الخادمي (§١٤.١): ما بعده على الجهاز يُركَّب فوقه ولو أُكِّد لاحقاً (ACC-02)
         "balance_as_of": timezone.now().isoformat(),
+        # عدّاد المزامنة الذي يشمله الرصيد وجيله — القاعدة الأولى للتغطية؛ الوقت لما لا رقم له
+        "balance_seq": f.mark.seq,
+        "balance_epoch": f.mark.epoch,
         "last_sale_at": _iso(f.last_sale_at),
         "is_active": party.is_active,
         "deactivated_at": _iso(party.deactivated_at),
@@ -293,22 +329,26 @@ def supplier_documents(party: Party) -> int:
     return sum(p(party) for p in SUPPLIER_DOCUMENT_PROVIDERS)
 
 
+def hide_balance(row: dict[str, Any]) -> None:
+    """يحجب الرصيد وتغطيته عمّن لا يرى المال."""
+    for field in ("balance_minor", "balance_as_of", "balance_seq", "balance_epoch"):
+        row[field] = ""
+
+
 def list_payload(
     party: Party, *, with_balances: bool, figures: PartyFigures | None = None
 ) -> dict[str, Any]:
     """صف قائمة الأطراف: الرصيد وآخر حركة لمن يرى المال؛ الأسماء للجميع (أمين المخزن يرى
     الأسماء)."""
+    # الرصيدان من قراءة واحدة: `balance_seq` يصدق على ما علينا للمورد كما على ما عليه
+    figures = figures or party_figures([party])[party.id]
     row = party_payload(party, figures)
     if not with_balances:
-        row["balance_minor"] = ""
-        row["balance_as_of"] = ""
-    owed = figures.supplier_owed_minor if figures else supplier_owed_minor(party)
-    row["supplier_owed_minor"] = str(owed) if with_balances else ""
+        hide_balance(row)
+    row["supplier_owed_minor"] = str(figures.supplier_owed_minor) if with_balances else ""
     row["last_movement_at"] = row["last_sale_at"]
     # صلة السوق (M-11): ربط مقبول في LINK-01 وحده — لا ربط تلقائي بالاسم (ACC-118)
-    row["market_linked"] = (
-        figures.market_linked if figures else bool(market_linked_ids(identity_ids(party)))
-    )
+    row["market_linked"] = figures.market_linked
     return row
 
 

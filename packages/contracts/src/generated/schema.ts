@@ -14813,7 +14813,9 @@ export interface components {
             parties: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -14833,7 +14835,9 @@ export interface components {
         PostPartiesResponse: {
             aliases: unknown[];
             balance_as_of: string;
+            balance_epoch: string;
             balance_minor: string;
+            balance_seq: string;
             credit_limit_minor: string;
             deactivated_at: string;
             distinct_from_id: string;
@@ -14852,7 +14856,9 @@ export interface components {
         GetPartiesByPartyIdResponse: {
             aliases: string[];
             balance_as_of: string;
+            balance_epoch: string;
             balance_minor: string;
+            balance_seq: string;
             can_edit: boolean;
             can_open_balance: boolean;
             credit_limit_minor: string;
@@ -14885,7 +14891,9 @@ export interface components {
             potential_duplicates: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -14913,7 +14921,9 @@ export interface components {
         PatchPartiesByPartyIdResponse: {
             aliases: string[];
             balance_as_of: string;
+            balance_epoch: string;
             balance_minor: string;
+            balance_seq: string;
             can_edit: boolean;
             can_open_balance: boolean;
             credit_limit_minor: string;
@@ -14953,7 +14963,9 @@ export interface components {
             source: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -14973,7 +14985,9 @@ export interface components {
             target: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -15006,7 +15020,9 @@ export interface components {
             source: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -15028,7 +15044,9 @@ export interface components {
             target: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -15053,7 +15071,9 @@ export interface components {
             party: {
                 aliases: string[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -15088,7 +15108,9 @@ export interface components {
             party: {
                 aliases: string[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -15111,7 +15133,9 @@ export interface components {
         PostPartiesByPartyIdPromiseResponse: {
             aliases: string[];
             balance_as_of: string;
+            balance_epoch: string;
             balance_minor: string;
+            balance_seq: string;
             can_edit: boolean;
             can_open_balance: boolean;
             credit_limit_minor: string;
@@ -15144,7 +15168,9 @@ export interface components {
             potential_duplicates: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -15182,7 +15208,9 @@ export interface components {
             party: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -15245,7 +15273,9 @@ export interface components {
             rows: {
                 aliases: string[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -15285,7 +15315,9 @@ export interface components {
             party: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -15338,7 +15370,9 @@ export interface components {
             party: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -15379,7 +15413,9 @@ export interface components {
             party: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -18455,7 +18491,9 @@ export interface components {
             party: {
                 aliases: unknown[];
                 balance_as_of: string;
+                balance_epoch: string;
                 balance_minor: string;
+                balance_seq: string;
                 credit_limit_minor: string;
                 deactivated_at: string;
                 distinct_from_id: string;
@@ -19033,7 +19071,9 @@ export interface components {
                     aliases?: string[];
                     amount_minor?: string;
                     balance_as_of?: string;
+                    balance_epoch?: string;
                     balance_minor?: string;
+                    balance_seq?: string;
                     barcode?: string;
                     base_unit_code?: string;
                     base_unit_decimal_places?: number;

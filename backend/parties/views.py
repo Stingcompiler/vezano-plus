@@ -60,7 +60,8 @@ class PartiesView(APIView):
         auth = request.auth
         with tenant_context(tid):
             rows = services.search_parties(str(request.query_params.get("q", "")))
-            parties = [services.party_payload(p) for p in rows]
+            figures = services.party_figures(rows)
+            parties = [services.party_payload(p, figures[p.id]) for p in rows]
             # البحث للاختيار لا للكشف: الرصيد لمن يرى المال، كما كشف الحساب وقائمة العملاء
             # (مراجعة 2026-11-05 بند ٨)
             if isinstance(auth, AuthContext) and not _sees_balances(
@@ -129,7 +130,8 @@ class PartyListView(APIView):
         if tid is None or not isinstance(auth, AuthContext):
             return Response({"detail": "tenant_session_required"}, status=status.HTTP_403_FORBIDDEN)
         kind = "suppliers" if request.query_params.get("kind") == "suppliers" else "customers"
-        with tenant_context(tid):
+        # لقطة واحدة: الأرصدة و`balance_seq` الذي تصدق عنده
+        with tenant_context(tid, snapshot=True):
             viewer = home.viewer_for(auth.user, auth.device)
             finance = _sees_balances(viewer)
             if kind == "customers" and not finance:
@@ -221,7 +223,7 @@ class PartyCardView(APIView):
         auth = request.auth
         if tid is None or not isinstance(auth, AuthContext):
             return Response({"detail": "tenant_session_required"}, status=status.HTTP_403_FORBIDDEN)
-        with tenant_context(tid):
+        with tenant_context(tid, snapshot=True):
             party = Party.objects.filter(id=party_id).first()
             if party is None:
                 return Response({"detail": "not_found"}, status=status.HTTP_404_NOT_FOUND)

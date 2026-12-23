@@ -8,6 +8,8 @@
  */
 import type { StoragePort, StoredOperation } from "@sting/platform";
 
+import { coveredByServer, partyCoverage, type PartyCoverage } from "./coverage";
+import { EPOCH_KEY } from "./epoch";
 import { saveOperation } from "./local-save";
 import type { CashRow, LocalShift } from "./shift-local";
 import type { OperationDraft } from "./types";
@@ -178,7 +180,7 @@ export async function readReceipts(storage: StoragePort): Promise<LocalReceipt[]
 }
 
 /**
- * السندات المحلية غير المغطّاة بالرصيد الخادمي لطرف (غير المؤكَّدة أو بعد `balance_as_of`)، مع
+ * السندات المحلية غير المغطّاة بالرصيد الخادمي لطرف (`coverage.ts`)، مع
  * أثرها الفعلي: النقد يخفّض الذمّة فوراً؛ التحويل غير المطابق لا أثر له (ACC-133).
  */
 export async function readPendingReceiptsByParty(
@@ -189,19 +191,16 @@ export async function readPendingReceiptsByParty(
     const rows = (await tx.listProjections(RECEIPT_PREFIX)).map(
       (r) => r.value as unknown as LocalReceipt,
     );
-    const asOfByParty = new Map<string, string>();
-    for (const r of rows) {
-      if (asOfByParty.has(r.party_id)) continue;
-      const p = await tx.getProjection(`entity:parties.Party:${r.party_id}`);
-      asOfByParty.set(
-        r.party_id,
-        (p?.value as { balance_as_of?: string } | undefined)?.balance_as_of ?? "",
-      );
+    const epoch = await tx.getMeta(EPOCH_KEY);
+    const coverage = new Map<string, PartyCoverage>();
+    for (const { party_id } of rows) {
+      if (coverage.has(party_id)) continue;
+      const p = await tx.getProjection(`entity:parties.Party:${party_id}`);
+      coverage.set(party_id, partyCoverage(p, epoch));
     }
     for (const r of rows) {
       const op = await tx.getOperation(r.operation_id);
-      const asOf = asOfByParty.get(r.party_id) ?? "";
-      const covered = op?.state === "synced" && (!asOf || r.occurred_at <= asOf);
+      const covered = coveredByServer(op, r.occurred_at, coverage.get(r.party_id)!);
       // سند الصرف لمورد لا يمسّ ذمّة العميل — له `readPendingSupplierPayments`
       if (covered || r.kind === "payment") continue;
       const cur = out.get(r.party_id) ?? { signedMinor: 0n, rows: [] };
@@ -218,7 +217,7 @@ export async function readPendingReceiptsByParty(
 }
 
 /**
- * سندات الصرف المحلية لمورد غير المغطّاة برصيده الخادمي (غير المؤكَّدة أو بعد `balance_as_of`):
+ * سندات الصرف المحلية لمورد غير المغطّاة برصيده الخادمي (`coverage.ts`):
  * كلها تخفّض «له علينا» نقداً كانت أو تحويلاً (الصادر أثره فوري — 0005 §٢٨٤).
  */
 export async function readPendingSupplierPayments(
@@ -227,14 +226,14 @@ export async function readPendingSupplierPayments(
 ): Promise<{ readonly signedMinor: bigint; readonly rows: LocalReceipt[] }> {
   return storage.read(async (tx) => {
     const p = await tx.getProjection(`entity:parties.Party:${partyId}`);
-    const asOf = (p?.value as { balance_as_of?: string } | undefined)?.balance_as_of ?? "";
+    const coverage = partyCoverage(p, await tx.getMeta(EPOCH_KEY));
     const rows: LocalReceipt[] = [];
     let signed = 0n;
     for (const row of await tx.listProjections(RECEIPT_PREFIX)) {
       const r = row.value as unknown as LocalReceipt;
       if (r.party_id !== partyId || r.kind !== "payment") continue;
       const op = await tx.getOperation(r.operation_id);
-      if (op?.state === "synced" && (!asOf || r.occurred_at <= asOf)) continue;
+      if (coveredByServer(op, r.occurred_at, coverage)) continue;
       rows.push(r);
       signed -= BigInt(r.amount_minor);
     }
