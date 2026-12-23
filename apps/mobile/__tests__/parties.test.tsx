@@ -1,3 +1,4 @@
+import { formatMinorShort } from "@sting/app-core";
 import { MemoryStorage } from "@sting/platform/memory";
 import { openShiftLocally, PARTY_PREFIX, readLocalParties, readReceipts } from "@sting/sync-core";
 import { tx } from "@sting/texts";
@@ -7,6 +8,7 @@ import { Linking } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import Customers from "@/app/(tabs)/parties";
+import PartyCard from "@/app/parties/[id]";
 import Merge from "@/app/parties/[id]/merge";
 import Opening from "@/app/parties/[id]/opening";
 import Payment from "@/app/parties/[id]/payment";
@@ -172,6 +174,53 @@ describe("M3 — الأطراف (PTY-01 … PTY-09)", () => {
     expect(hint("PTY-01")).toBe("permission_denied");
     await fireEvent.press(screen.getByRole("button", { name: tx("PTY-01", "اختيار العميل") }));
     expect(mockPush).toHaveBeenCalledWith("/pos/customer");
+  });
+
+  it("PTY-03: بيع دخل رصيد البطاقة الجديد لا يُجمع فوقه", async () => {
+    await seed();
+    // آجل 40 أُكِّد بعد رصيد الجهاز (100)؛ رصيد الخادم الآن 140
+    const occurredAt = "2026-10-10T00:00:00.000Z";
+    await storage.transaction(async (t) => {
+      await t.putProjection({
+        key: "entity:sales.Sale:sale-1",
+        value: {
+          id: "sale-1",
+          party_id: "p1",
+          credit_minor: "4000",
+          occurred_at: occurredAt,
+          operation_id: "op-sale-1",
+        },
+      });
+      await t.putOperation({
+        operationId: "op-sale-1",
+        kind: "sale",
+        opVersion: 1,
+        dependencies: [],
+        members: [],
+        state: "synced",
+        createdLocalSeq: 9,
+        snapshotRelation: "none",
+      });
+    });
+    const body = {
+      ...PARTY,
+      id: "p1",
+      balance_minor: "14000",
+      balance_as_of: "2026-10-11T00:00:00.000Z",
+      aliases: [],
+      note: "",
+      supplier_owed_minor: "0",
+      last_movement_at: "",
+      can_edit: true,
+      can_open_balance: true,
+      has_movements: true,
+      opening_balances: [],
+      potential_duplicates: [],
+    };
+    const { impl } = mockServer({ "/api/parties/p1": { body } });
+    await renderWith(<PartyCard />, impl);
+    expect(await screen.findByText(formatMinorShort("14000"))).toBeTruthy();
+    expect(screen.queryByText(formatMinorShort("18000"))).toBeNull();
   });
 
   // مراجعة الأطراف 2026-11-20 (المرحلة ١)

@@ -3,7 +3,7 @@
 import {
   maskPhone,
   readLocalParties,
-  readPendingCreditByParty,
+  readPartyPendingCredit,
   storeParties,
 } from "@sting/sync-core";
 import { Button, SwitchField, formatMinor, Frame, Notice, Status, TextField } from "@sting/ui-web";
@@ -75,6 +75,13 @@ const formOf = (c: Card): Form => ({
   isSupplier: c.is_supplier,
 });
 
+/** يخزّن رصيد البطاقة ثم يعيد معلّق الجهاز محسوباً عليه: قبل التخزين يُجمع بيع دخل الرصيد الجديد مرتين. */
+async function storeCard(body: Card): Promise<bigint> {
+  const storage = getStorage();
+  await storeParties(storage, [body as never], new Date().toISOString());
+  return (await readPartyPendingCredit(storage, body.id)).pendingMinor;
+}
+
 /**
  * PTY-03 — بطاقة طرف (04-D2 ready · 40-D32 validation_error/saving/success/permission_denied ·
  * 15-D10 conflict): الشخص عميل ومورد معاً برصيدين منفصلين بلا مقاصة تلقائية (ACC-28)؛ الاسم فقط
@@ -105,8 +112,8 @@ export function PartyCardClient({ partyId }: { partyId: string }) {
     }
     void (async () => {
       const storage = getStorage();
-      const pend = await readPendingCreditByParty(storage);
-      setPending(pend.get(partyId)?.pendingMinor ?? 0n);
+      const pend = await readPartyPendingCredit(storage, partyId);
+      setPending(pend.pendingMinor);
       // بلا خادم (خطأ أو انقطاع): البطاقة من الإسقاط المحلي بلا تعديل — الطرف المُنشأ للتوّ بلا اتصال
       // («مورد جديد»، الإنشاء السريع) كان يُعاد إلى القائمة عند انقطاع الشبكة (0005 §٢٨٣)
       const fromLocal = async () => {
@@ -137,9 +144,9 @@ export function PartyCardClient({ partyId }: { partyId: string }) {
           await fromLocal();
           return;
         }
+        setPending(await storeCard(body));
         setCard(body);
         setForm(formOf(body));
-        await storeParties(storage, [body as never], new Date().toISOString());
       } catch {
         await fromLocal();
       }
@@ -209,9 +216,9 @@ export function PartyCardClient({ partyId }: { partyId: string }) {
         setPhase("idle");
         return;
       }
+      setPending(await storeCard(body));
       setCard(body);
       setForm(formOf(body));
-      await storeParties(getStorage(), [body as never], new Date().toISOString());
       setEditing(false);
       setPhase("saved");
     } catch {

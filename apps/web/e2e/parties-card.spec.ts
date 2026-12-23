@@ -103,6 +103,56 @@ function cardRoute(page: Page, body: unknown) {
 }
 
 test.describe("PTY-03", () => {
+  test("بيع دخل رصيد البطاقة الجديد لا يُجمع فوقه", async ({ page }) => {
+    await seed(page);
+    // آجل 40 أُكِّد بعد رصيد الجهاز (300)؛ رصيد الخادم الآن 340
+    await page.evaluate(
+      async ({ before, sold }) => {
+        const req = indexedDB.open("sting-bootstrap");
+        const db = await new Promise<IDBDatabase>((res, rej) => {
+          req.onsuccess = () => res(req.result);
+          req.onerror = () => rej(new Error(String(req.error)));
+        });
+        await new Promise<void>((res, rej) => {
+          const tx = db.transaction(["projections", "operations"], "readwrite");
+          const rows = tx.objectStore("projections");
+          rows.put({
+            key: "entity:parties.Party:p3",
+            value: { id: "p3", name: "خالد", balance_minor: "30000", balance_as_of: before },
+          });
+          rows.put({
+            key: "entity:sales.Sale:sale-1",
+            value: {
+              id: "sale-1",
+              party_id: "p3",
+              credit_minor: "4000",
+              occurred_at: sold,
+              operation_id: "op-sale-1",
+            },
+          });
+          tx.objectStore("operations").put({
+            operationId: "op-sale-1",
+            kind: "sale",
+            opVersion: 1,
+            dependencies: [],
+            members: [],
+            state: "synced",
+            createdLocalSeq: 1,
+            snapshotRelation: "none",
+          });
+          tx.oncomplete = () => res();
+          tx.onerror = () => rej(new Error(String(tx.error)));
+        });
+        db.close();
+      },
+      { before: daysAgo(3), sold: daysAgo(2) },
+    );
+    await cardRoute(page, card());
+    await login(page, "/parties/p3");
+    await expect(page.getByText("340.00", { exact: true })).toBeVisible();
+    await expect(page.getByText("380.00", { exact: true })).toHaveCount(0);
+  });
+
   test("ready → saving → success: عميل ومورد معاً برصيدين منفصلين، والتعديل يُحفظ", async ({
     page,
   }, info) => {

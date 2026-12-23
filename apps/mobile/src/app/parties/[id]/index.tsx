@@ -2,7 +2,7 @@ import { formatMinor, formatMinorShort } from "@sting/app-core";
 import {
   maskPhone,
   readLocalParties,
-  readPendingCreditByParty,
+  readPartyPendingCredit,
   storeParties,
 } from "@sting/sync-core";
 import { tx } from "@sting/texts";
@@ -53,6 +53,13 @@ const formOf = (c: Card): Form => ({
   isSupplier: c.is_supplier,
 });
 
+/** يخزّن رصيد البطاقة ثم يعيد معلّق الجهاز محسوباً عليه: قبل التخزين يُجمع بيع دخل الرصيد الجديد مرتين. */
+async function storeCard(body: Card): Promise<bigint> {
+  const storage = await getStorage();
+  await storeParties(storage, [body as never], new Date().toISOString());
+  return (await readPartyPendingCredit(storage, body.id)).pendingMinor;
+}
+
 /**
  * PTY-03 — بطاقة طرف (خطة الجوال M3). الشخص عميل ومورد معاً برصيدين منفصلين بلا مقاصة تلقائية؛ الاسم
  * وحده إلزامي والهاتف اختياري والأسماء البديلة للبحث وحدّ الائتمان اختياري «غير محدد»؛ الكاشير يُنشئ
@@ -77,9 +84,9 @@ export default function PartyCard() {
       let alive = true;
       void (async () => {
         const storage = await getStorage();
-        const pend = await readPendingCreditByParty(storage);
+        const pend = await readPartyPendingCredit(storage, partyId);
         if (!alive) return;
-        setPending(pend.get(partyId)?.pendingMinor ?? 0n);
+        setPending(pend.pendingMinor);
         try {
           const { data, response } = await api.GET("/api/parties/{party_id}", {
             params: { path: { party_id: partyId } },
@@ -90,9 +97,11 @@ export default function PartyCard() {
             setCard(await localCard(partyId));
             return;
           }
+          const left = await storeCard(body);
+          if (!alive) return;
+          setPending(left);
           setCard(body);
           setForm(formOf(body));
-          await storeParties(storage, [body as never], new Date().toISOString());
         } catch {
           // بلا خادم: البطاقة من الإسقاط المحلي بلا تعديل
           if (alive) setCard(await localCard(partyId));
@@ -167,9 +176,9 @@ export default function PartyCard() {
         setPhase("idle");
         return;
       }
+      setPending(await storeCard(body));
       setCard(body);
       setForm(formOf(body));
-      await storeParties(await getStorage(), [body as never], new Date().toISOString());
       setEditing(false);
       setPhase("saved");
     } catch {
