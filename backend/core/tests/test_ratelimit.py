@@ -109,3 +109,12 @@ def test_shared_cache_table_works_for_the_app_role() -> None:
     finally:
         with connection.cursor() as cur:
             cur.execute("RESET ROLE")
+
+
+def test_client_error_is_one_bounded_log_line(caplog: pytest.LogCaptureFixture) -> None:
+    body = {"app": "web", "path": "/pos", "message": "x\nERROR fake line", "stack": "s" * 9999}
+    codes = {_post("/api/public/client-error", body).status_code for _ in range(32)}
+    assert codes == {204}
+    lines = [r.getMessage() for r in caplog.records if r.name == "vezano.client"]
+    assert len(lines) == 30  # الحدّ لكل عنوان في الساعة
+    assert "\n" not in lines[0] and "fake line" in lines[0] and len(lines[0]) < 2700

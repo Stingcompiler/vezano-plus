@@ -4525,6 +4525,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/client-error": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description بلاغ شاشة سقطت عند المستخدم (مراجعة 2026-12-23 م٢٢) — سطر واحد في سجلّ الخادم.
+         *
+         *     بلا جلسة لأن السقوط قد يسبقها، فالمحتوى غير موثوق: أطوال محدودة، وبلا أسطر جديدة تزوّر سطراً في
+         *     السجلّ، وحدّ لكل عنوان. الردّ 204 دائماً: العميل لا ينتظره.
+         */
+        post: operations["public_client_error_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/public/contact": {
         parameters: {
             query?: never;
@@ -31024,6 +31046,24 @@ export interface operations {
         };
     };
     public_beacon_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    public_client_error_create: {
         parameters: {
             query?: never;
             header?: never;

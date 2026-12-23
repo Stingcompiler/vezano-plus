@@ -9,7 +9,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import uuid
 from typing import Any
 
@@ -22,8 +24,11 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core import ratelimit
 from core.scenario import faults
 from core.subscription import CONTINUES, CYCLES, FEATURES, PLAN_ORDER, PLANS, STOPS
+
+client_log = logging.getLogger("vezano.client")
 
 #: أسماء الخصائص للمشتري في صفحة المقارنة (المفاتيح التقنية في `core.subscription.FEATURES`)
 FEATURE_LABELS: dict[str, str] = {
@@ -613,3 +618,27 @@ class PublicFeedbackView(APIView):
         except public_feedback.PublicFeedbackRejected as e:
             return Response({"detail": e.code}, status=e.status)
         return Response({"reference": out["reference"]}, status=201)
+
+
+class ClientErrorView(APIView):
+    """بلاغ شاشة سقطت عند المستخدم (مراجعة 2026-12-23 م٢٢) — سطر واحد في سجلّ الخادم.
+
+    بلا جلسة لأن السقوط قد يسبقها، فالمحتوى غير موثوق: أطوال محدودة، وبلا أسطر جديدة تزوّر سطراً في
+    السجلّ، وحدّ لكل عنوان. الردّ 204 دائماً: العميل لا ينتظره."""
+
+    permission_classes = (AllowAny,)
+    authentication_classes = ()
+
+    LIMITS = {"app": 10, "version": 40, "path": 200, "message": 300, "stack": 2000}
+    PER_HOUR = 30
+
+    @extend_schema(request=None, responses={204: None})
+    def post(self, request: Request) -> Response:
+        body: dict[str, Any] = request.data if isinstance(request.data, dict) else {}
+        if ratelimit.hit("client-error", client_ip(request), 3600) <= self.PER_HOUR:
+            line = {
+                k: re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " | ", str(body.get(k, ""))[:n])
+                for k, n in self.LIMITS.items()
+            }
+            client_log.error("client-error %s", json.dumps(line, ensure_ascii=False))
+        return Response(status=204)
