@@ -17,6 +17,7 @@ import type { StoragePort, StoredOperation } from "@sting/platform";
 
 import { saveOperation } from "./local-save";
 import { BALANCE_PREFIX } from "./pos-local";
+import { REMOTE_RETURN_PREFIX, type RemoteReturn, type ServerReturnRow } from "./remote-docs";
 import type { LocalSale } from "./sale-local";
 import type { CashRow, LocalShift } from "./shift-local";
 import type { OperationDraft } from "./types";
@@ -46,15 +47,6 @@ export const EMPTY_RETURN_HISTORY: ReturnHistory = {
   qtyByLine: new Map(),
   refunded: { creditMinor: 0n, bankMinor: 0n, cashMinor: 0n },
 };
-
-/** مرتجع كما يعيده الخادم في `GET /api/sales/{id}` (`returns`). */
-export interface ServerReturnRow {
-  readonly id: string;
-  readonly cash_minor: string;
-  readonly bank_minor?: string | undefined;
-  readonly credit_minor: string;
-  readonly lines: readonly { readonly sale_line_id: string; readonly qty_milli: string }[];
-}
 
 export interface ReturnLineInput {
   /** سطر البيع الأصلي. */
@@ -239,18 +231,27 @@ export function returnHistory(
   return { qtyByLine, refunded: { creditMinor, bankMinor, cashMinor }, unreceivedBankMinor };
 }
 
-/** ما رُدّ سابقاً على الفاتورة: مرتجعات هذا الجهاز مدموجةً بما يعرفه الخادم (إن جُلب). */
+/**
+ * ما رُدّ سابقاً على الفاتورة: مرتجعات هذا الجهاز مدموجةً بما سُحب من الأجهزة الأخرى وبما يعرفه الخادم (إن
+ * جُلب) — كل مرتجع بمعرّفه مرة واحدة.
+ */
 export async function readReturnHistory(
   storage: StoragePort,
   saleId: string,
   server: readonly ServerReturnRow[] = [],
   unreceivedBankMinor = 0n,
 ): Promise<ReturnHistory> {
-  const rows = await storage.read((tx) => tx.listProjections(RETURN_PREFIX));
+  const [rows, pulled] = await storage.read(async (tx) => [
+    await tx.listProjections(RETURN_PREFIX),
+    await tx.listProjections(REMOTE_RETURN_PREFIX),
+  ]);
   const local = rows
     .map((r) => r.value as unknown as LocalReturn)
     .filter((r) => r.sale_id === saleId);
-  return returnHistory(local, server, unreceivedBankMinor);
+  const remote = pulled
+    .map((r) => r.value as unknown as RemoteReturn)
+    .filter((r) => r.sale_id === saleId);
+  return returnHistory(local, [...remote, ...server], unreceivedBankMinor);
 }
 
 /** يبني أعضاء العملية: الحركات مشتقة من حالة البضاعة (صالح → مخزون، تالف → حجر). */

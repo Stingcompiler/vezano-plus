@@ -11,7 +11,6 @@ import type { StoragePort, StoredOperation } from "@sting/platform";
 import { EPOCH_KEY } from "./epoch";
 import { acceptedOperation, appended } from "./pusher";
 import type { PullEntity, PullPage } from "./pull-apply";
-import type { ServerReturnRow } from "./return-local";
 import type { LocalSale } from "./sale-local";
 import { attemptsKey } from "./sync-log";
 
@@ -36,6 +35,15 @@ export interface PullState {
   readonly cursors: readonly PullCursor[];
   /** آخر مرة لحق فيها الجهاز بالخادم (بلا صفحات باقية) — فارغ حتى أول مرة. */
   readonly pulledAt: string;
+}
+
+/** مرتجع كما يعيده الخادم في `GET /api/sales/{id}` (`returns`). */
+export interface ServerReturnRow {
+  readonly id: string;
+  readonly cash_minor: string;
+  readonly bank_minor?: string | undefined;
+  readonly credit_minor: string;
+  readonly lines: readonly { readonly sale_line_id: string; readonly qty_milli: string }[];
 }
 
 export interface RemoteReturn extends ServerReturnRow {

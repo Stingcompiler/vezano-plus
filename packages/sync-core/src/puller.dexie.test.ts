@@ -23,6 +23,8 @@ import {
   REMOTE_SALE_PREFIX,
   STOCK_DIRTY_META,
 } from "./remote-docs";
+import { readRemoteSales, readReversal, seesOtherDevices } from "./remote-read";
+import { readReturnHistory } from "./return-local";
 import { readPartyPendingCredit, readSales, saveSaleLocally, type SaleInput } from "./sale-local";
 import { openShiftLocally } from "./shift-local";
 import { EPOCH_CHANGE_META } from "./sync-log";
@@ -477,5 +479,66 @@ describe.each([
     };
     expect(await refreshLocalBalances(s, fetch, at(T2))).toBeNull();
     expect(asked).toBe(0);
+  });
+});
+
+describe("ما تعرضه الشاشات من المسحوب", () => {
+  const storage = async () => {
+    const s = new MemoryStorage();
+    await setMeta(s, "sync_epoch", E1);
+    return s;
+  };
+  const reversalOf = (saleId: string): PullEntity => ({
+    entity: "sales.SaleReversal",
+    id: `rev-${saleId}`,
+    schema_version: 1,
+    payload: { sale_id: saleId, reason: "مكررة", decided_by_name: "م", occurred_at: T1 },
+    server_seq: "9",
+    operation_id: "",
+  });
+  const returned = (id: string, qty: string) =>
+    op(`op-${id}`, "sale_return", [
+      ["sales.SaleReturn", id, { sale_id: "sale-own", cash_minor: "500", occurred_at: T1 }],
+      ["sales.SaleReturnLine", `${id}-l`, { sale_line_id: "ln-1", qty_milli: qty }],
+    ]);
+
+  it("ما رُدّ على جهاز آخر يدخل السقف التراكمي بلا اتصال، ومرة واحدة حين يجيب الخادم", async () => {
+    const s = await storage();
+    await applyRemotePage(s, page([returned("r1", "250"), returned("r2", "300")]), at(T2));
+    expect((await readReturnHistory(s, "sale-own")).qtyByLine.get("ln-1")).toBe(550n);
+    const server = [
+      {
+        id: "r1",
+        cash_minor: "500",
+        bank_minor: "0",
+        credit_minor: "0",
+        lines: [{ sale_line_id: "ln-1", qty_milli: "250" }],
+      },
+    ];
+    const merged = await readReturnHistory(s, "sale-own", server);
+    expect(merged.qtyByLine.get("ln-1")).toBe(550n);
+    expect(merged.refunded.cashMinor).toBe(1000n);
+  });
+
+  it("فاتورة الجهاز الآخر باسم عميلها وإلغائها، وما على الجهاز نفسه لا يتكرر", async () => {
+    const s = await storage();
+    await storeParties(s, [party("0", T0)], T0);
+    await ownSale(s, T1);
+    const p = page([otherSale(), otherSale("sale-own")]);
+    await applyRemotePage(s, { ...p, entities: [...p.entities, reversalOf("sale-x")] }, at(T2));
+    const rows = await readRemoteSales(s);
+    expect(rows.map((r) => [r.sale.id, r.sale.party_name, r.reversal?.reason])).toEqual([
+      ["sale-x", "عميل", "مكررة"],
+    ]);
+    expect(await readReversal(s, "sale-own")).toBeNull();
+  });
+
+  it("الكاشير لا يرى فواتير غيره، والمالك والمدير يريانها", () => {
+    expect(["owner", "manager", "cashier", undefined].map(seesOtherDevices)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });

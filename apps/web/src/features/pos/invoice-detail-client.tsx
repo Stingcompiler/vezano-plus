@@ -1,6 +1,13 @@
 "use client";
 
-import { type LocalSale, readSale, unitDisplay } from "@sting/sync-core";
+import {
+  type LocalSale,
+  readRemoteSale,
+  readReversal,
+  readSale,
+  seesOtherDevices,
+  unitDisplay,
+} from "@sting/sync-core";
 import { Button, formatMinor, formatQty, Frame, Notice, Table, TextField } from "@sting/ui-web";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +18,7 @@ import "@/features/catalog/catalog.css";
 import "@/features/pos/pos.css";
 import "@/features/shifts/shifts.css";
 import { hhmm } from "@/features/home/format";
+import { readShiftContext } from "@/features/shifts/context";
 import { api } from "@/lib/api";
 import { useApp } from "@/lib/app-context";
 import { useOnline } from "@/lib/online";
@@ -63,7 +71,8 @@ interface Detail {
     readonly occurred_at: string;
     readonly kept_sale_id: string;
   } | null;
-  readonly source: "local" | "server";
+  /** `pulled`: نسخة مسحوبة من جهاز آخر حين لا يُجيب الخادم — تُقرأ ولا تُردّ ولا تُطبع. */
+  readonly source: "local" | "server" | "pulled";
 }
 
 /** وضع التحويل في PTY-10: ينتظر المطابقة · مطابق · لم يصل — «» لغير التحويل أو بلا جواب الخادم. */
@@ -146,13 +155,23 @@ export function InvoiceDetailClient({ saleId }: { saleId: string }) {
       if (local) {
         const op = await storage.read((tx) => tx.getOperation(local.operation_id));
         const st = op?.state ?? "local";
-        const mine = fromLocal(
-          local,
-          st === "synced" ? "synced" : st === "pending" ? "pending" : "local",
-        );
+        const reversal = st === "synced" ? await readReversal(storage, saleId) : null;
+        const mine: Detail = {
+          ...fromLocal(
+            local,
+            reversal
+              ? "reversed"
+              : st === "synced"
+                ? "synced"
+                : st === "pending"
+                  ? "pending"
+                  : "local",
+          ),
+          reversal,
+        };
         setDetail(mine);
         // المحلي أولاً، ثم يُسأل الخادم عن العكس متى وُجد اتصال: فاتورة ألغاها مستند عكسي من
-        // جهاز آخر لا تُعرض للمرتجع (S-06 — السحب غير موصول بعد)
+        // جهاز آخر لا تُعرض للمرتجع (S-06)، ولو لم يسحبها الجهاز بعد
         if (st !== "synced" || !navigator.onLine) return;
         try {
           const { data, response } = await api().GET("/api/sales/{sale_id}", {
@@ -177,8 +196,19 @@ export function InvoiceDetailClient({ saleId }: { saleId: string }) {
         }
         return;
       }
+      const pulled = async (): Promise<Detail | null> => {
+        if (!seesOtherDevices((await readShiftContext(storage, app))?.roleCode)) return null;
+        const r = await readRemoteSale(storage, saleId);
+        return r
+          ? {
+              ...fromLocal(r.sale, r.reversal ? "reversed" : "synced"),
+              reversal: r.reversal,
+              source: "pulled",
+            }
+          : null;
+      };
       if (!navigator.onLine) {
-        setDetail(null);
+        setDetail(await pulled());
         return;
       }
       try {
@@ -189,14 +219,15 @@ export function InvoiceDetailClient({ saleId }: { saleId: string }) {
           (Omit<Detail, "sync" | "source"> & { sync_state: "synced" | "reversed" }) | undefined;
         if (!response.ok || !body) {
           setFailed(true);
-          setDetail(null);
+          // رفض الخادم (نطاق الكاشير، فاتورة غير موجودة) جواب — لا يُستبدل بالمسحوب
+          setDetail(response.status >= 500 ? await pulled() : null);
           return;
         }
         setLostReason(notArrivedReason(body as ServerBank));
         setDetail({ ...body, sync: body.sync_state, source: "server" });
       } catch {
         setFailed(true);
-        setDetail(null);
+        setDetail(await pulled());
       }
     })();
   }, [router, saleId]);
@@ -438,10 +469,12 @@ export function InvoiceDetailClient({ saleId }: { saleId: string }) {
                 )}
 
                 <div className="cat-form__actions">
-                  <Button onClick={() => router.push(`/pos/receipt/${detail.id}`)} pos>
-                    إعادة طباعة نسخة
-                  </Button>
-                  {detail.sync !== "reversed" ? (
+                  {detail.source !== "pulled" ? (
+                    <Button onClick={() => router.push(`/pos/receipt/${detail.id}`)} pos>
+                      إعادة طباعة نسخة
+                    </Button>
+                  ) : null}
+                  {detail.sync !== "reversed" && detail.source !== "pulled" ? (
                     <Button
                       variant="secondary"
                       onClick={() => router.push(`/pos/invoices/${detail.id}/return`)}

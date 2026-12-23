@@ -337,6 +337,36 @@ describe("المرحلة ٣ من مراجعة البيع على الهاتف (00
     expect(screen.queryByText("INV-KRT-A2-26-000001")).toBeNull();
   });
 
+  it("POS-09: فاتورة جهاز آخر المسحوبة تُرى بلا شبكة للمدير، ولا يراها الكاشير", async () => {
+    await seed();
+    const at = new Date().toISOString();
+    await storage.transaction(async (t) => {
+      await t.putProjection({
+        key: "remote:sales.Sale:r-1",
+        value: {
+          id: "r-1",
+          invoice_number: "INV-REMOTE-1",
+          party_id: "",
+          total_minor: "7700",
+          bank_minor: "0",
+          business_date: at.slice(0, 10),
+          occurred_at: at,
+          lines: [],
+        },
+      });
+    });
+    const cashier = await renderWith(<Invoices />);
+    expect(await screen.findByText(tx("POS-09", "لا فواتير"))).toBeTruthy();
+    expect(screen.queryByText("INV-REMOTE-1")).toBeNull();
+    await cashier.unmount();
+    await storage.transaction(async (t) => {
+      const ctx = JSON.parse((await t.getMeta(SHIFT_CONTEXT_META)) ?? "{}") as object;
+      await t.putMeta(SHIFT_CONTEXT_META, JSON.stringify({ ...ctx, roleCode: "manager" }));
+    });
+    await renderWith(<Invoices />);
+    expect(await screen.findByText("INV-REMOTE-1")).toBeTruthy();
+  });
+
   it("PTY-10: تحويل البيع يُطابَق في البيع، و«لم يصل» يذهب بسببه، والمكرّر معلَن", async () => {
     const row = {
       id: "pay-1",

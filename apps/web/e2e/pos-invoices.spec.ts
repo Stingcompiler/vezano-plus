@@ -191,6 +191,124 @@ test.describe("POS-09", () => {
     await context.setOffline(false);
   });
 
+  for (const role of ["manager", "cashier"] as const) {
+    test(`فاتورة جهاز آخر المسحوبة بلا اتصال — ${role}`, async ({ page, context }) => {
+      const at = today(9, 40);
+      const members = [
+        {
+          entity: "sales.Sale",
+          id: "r2001",
+          payload: {
+            sale_id: "r2001",
+            invoice_number: "2001",
+            branch_id: "b1",
+            device_id: "d2",
+            shift_id: "s9",
+            user_id: "u2",
+            subtotal_minor: "77000",
+            total_minor: "77000",
+            business_date: at.slice(0, 10),
+            occurred_at: at,
+          },
+        },
+        {
+          entity: "sales.SaleLine",
+          id: "r2001-l1",
+          payload: {
+            line_id: "r2001-l1",
+            sale_id: "r2001",
+            item_id: "i1",
+            item_name: "سكر",
+            unit_code: "كغ",
+            qty_milli: "1000",
+            unit_price_minor: "77000",
+            line_total_minor: "77000",
+            sort_order: 0,
+          },
+        },
+        {
+          entity: "sales.Payment",
+          id: "r2001-p1",
+          payload: { method: "cash", amount_minor: "77000" },
+        },
+      ];
+      await seed(page, LOCAL, undefined, role, true);
+      await listRoute(page, listBody([]));
+      await page.route("**/api/sync/pull", (route) =>
+        route.fulfill(
+          json(200, {
+            protocol_version: 1,
+            sync_epoch: "epoch-A",
+            request_id: "r",
+            entities: members.map((m, i) => ({
+              ...m,
+              schema_version: 1,
+              server_seq: String(i + 1),
+              operation_id: "op-r2001",
+            })),
+            operation_projections: [
+              {
+                operation_id: "op-r2001",
+                kind: "sale",
+                op_version: 1,
+                members: members.map(({ entity, id }) => ({ entity, id })),
+                authorized_complete: true,
+                members_hash: "",
+              },
+            ],
+            tombstones: [],
+            access_manifest_version: "1",
+            cursors: [{ scope: "branch", scope_id: "b1", entity_group: "sales", server_seq: "3" }],
+            has_more: false,
+            snapshot_candidates: [],
+          }),
+        ),
+      );
+      await login(page, "/pos/invoices");
+      const root = page.locator('[data-screen="POS-09"]');
+      await expect(root).toContainText("1043");
+      const pulled = page.waitForRequest("**/api/sync/pull");
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      expect((await pulled).postDataJSON()).toMatchObject({
+        groups: ["sales", "inventory"],
+        window_days: 30,
+        cursors: [],
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              new Promise<boolean>((res) => {
+                const req = indexedDB.open("sting-bootstrap");
+                req.onsuccess = () => {
+                  const get = req.result
+                    .transaction("projections")
+                    .objectStore("projections")
+                    .get("remote:sales.Sale:r2001");
+                  get.onsuccess = () => {
+                    req.result.close();
+                    res(get.result !== undefined);
+                  };
+                };
+              }),
+          ),
+        )
+        .toBe(true);
+      await context.setOffline(true);
+      await expect(page.locator('[data-screen="POS-09"][data-state="offline"]')).toBeVisible();
+      await expect(root).toContainText("1043");
+      if (role === "cashier") {
+        await expect(root).not.toContainText("2001");
+      } else {
+        await expect(root).toContainText("2001");
+        await expect(root).toContainText("770.00");
+        // فاتورتا الجهاز نفسه + المسحوبة، كلٌّ مرة واحدة
+        await expect(root).toContainText("3 فواتير");
+      }
+      await context.setOffline(false);
+    });
+  }
+
   test("stale: الخادم لا يجيب والقائمة من آخر مطابقة", async ({ page }, info) => {
     await seed(page, LOCAL, listBody(FRAME_ROWS));
     await listRoute(page, { detail: "server_error" }, { status: 500 });
