@@ -10,6 +10,7 @@ import {
   countPending as sharedCountPending,
   createPushTransport as sharedCreatePushTransport,
   type LastPush,
+  pullPending as sharedPullPending,
   pushPending as sharedPushPending,
   type ReachStatus,
   readHalted as sharedReadHalted,
@@ -24,6 +25,7 @@ import {
   EPOCH_RECONCILED_META,
   REVOKED_META,
   type TransportFailure,
+  type PullOutcome,
   type PushOnceOutcome,
   type PushTransport,
 } from "@sting/sync-core";
@@ -59,6 +61,11 @@ export function pushPending(
   opts: { manual?: boolean } = {},
 ): Promise<PushOnceOutcome> {
   return sharedPushPending(deps(), maxRounds, opts);
+}
+
+/** ما كتبته الأجهزة الأخرى في فرع هذا الجهاز (docs/device-data-sync.md). */
+export function pullPending(): Promise<PullOutcome> {
+  return sharedPullPending(deps());
 }
 
 export function readLastPush(): Promise<LastPush | null> {

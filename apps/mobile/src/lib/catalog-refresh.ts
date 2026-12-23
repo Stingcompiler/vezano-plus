@@ -1,8 +1,10 @@
 import { countPending, type createApiClient } from "@sting/app-core";
 import {
   putLocalItem,
+  refreshLocalBalances,
   refreshLocalItems,
   refreshLocalParties,
+  type ServerBalances,
   type ServerItemsPage,
 } from "@sting/sync-core";
 
@@ -68,4 +70,22 @@ export async function refreshParties(
     },
     async () => (await countPending(storage)) === 0,
   );
+}
+
+/** أرصدة مخزون فرع الجهاز (docs/device-data-sync.md §٢.٤) — حين لا يُحفظ شيء أثناء الجلب. */
+export async function refreshBalances(
+  api: ReturnType<typeof createApiClient>,
+): Promise<number | null> {
+  return refreshLocalBalances(await getStorage(), async () => {
+    try {
+      // بلا `branch_id`: الخادم يأخذ فرع الجهاز المصادَق
+      const { data, response } = await api.GET("/api/catalog/balances", { params: { query: {} } });
+      const body = data as unknown as Partial<ServerBalances> | undefined;
+      return response.ok && body?.as_of && body.balances
+        ? { as_of: body.as_of, balances: body.balances }
+        : null;
+    } catch {
+      return null;
+    }
+  });
 }

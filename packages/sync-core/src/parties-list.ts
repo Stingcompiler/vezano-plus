@@ -7,6 +7,7 @@ import type { StoragePort } from "@sting/platform";
 
 import { type LocalParty, PARTY_PREFIX } from "./parties-local";
 import { type LocalReceipt, RECEIPT_PREFIX } from "./receipt-local";
+import { PARTIES_DIRTY_META } from "./remote-docs";
 import { type LocalReturn, RETURN_PREFIX } from "./return-local";
 import { type LocalSale, SALE_PREFIX } from "./sale-local";
 
@@ -117,6 +118,8 @@ export async function readPendingCreditByParty(
 export const PARTIES_REFRESHED_META = "parties.refreshed_at";
 /** تحديث الأطراف في الخلفية مرة كل عشر دقائق على الأكثر، كالكتالوج. */
 export const PARTIES_REFRESH_EVERY_MS = 10 * 60 * 1000;
+/** وبعد أن يقول السحب إن رقم الخادم تغيّر (`*.dirty`): دقيقتان. */
+export const DIRTY_REFRESH_EVERY_MS = 2 * 60 * 1000;
 
 export type PartyKind = "customers" | "suppliers";
 export interface ServerPartyList {
@@ -138,8 +141,12 @@ export async function refreshLocalParties(
   idle: () => Promise<boolean>,
   now: () => Date = () => new Date(),
 ): Promise<number | null> {
-  const last = await storage.read((tx) => tx.getMeta(PARTIES_REFRESHED_META));
-  if (last && now().getTime() - Date.parse(last) < PARTIES_REFRESH_EVERY_MS) return null;
+  const [last, dirty] = await storage.read(async (tx) => [
+    await tx.getMeta(PARTIES_REFRESHED_META),
+    await tx.getMeta(PARTIES_DIRTY_META),
+  ]);
+  const every = dirty ? DIRTY_REFRESH_EVERY_MS : PARTIES_REFRESH_EVERY_MS;
+  if (last && now().getTime() - Date.parse(last) < every) return null;
   if (!(await idle())) return null;
   const customers = await fetchList("customers");
   const suppliers = customers && (await fetchList("suppliers"));
@@ -158,6 +165,11 @@ export async function refreshLocalParties(
     await storeParties(storage, rows, list.as_of);
     written += rows.length;
   }
-  await storage.transaction((tx) => tx.putMeta(PARTIES_REFRESHED_META, now().toISOString()));
+  await storage.transaction(async (tx) => {
+    await tx.putMeta(PARTIES_REFRESHED_META, now().toISOString());
+    // تغيّر سُحب أثناء الجلب له علامته، ويبقى لدورة تالية
+    if (dirty && (await tx.getMeta(PARTIES_DIRTY_META)) === dirty)
+      await tx.deleteMeta(PARTIES_DIRTY_META);
+  });
   return written;
 }

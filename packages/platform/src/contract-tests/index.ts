@@ -126,6 +126,34 @@ export function runStorageContractTests(name: string, make: () => Promise<Storag
       expect(Math.max(...seqs)).toBe(20);
     });
 
+    it("الحذف يخصّ المفتاح وحده، ويتراجع مع معاملته", async () => {
+      const storage = await make();
+      await storage.transaction(async (tx) => {
+        for (const id of ["a", "ab"]) {
+          await tx.putOperation(op(id, 1));
+          await tx.putProjection({ key: id, value: { id } });
+          await tx.putMeta(id, id);
+        }
+      });
+      await storage
+        .transaction(async (tx) => {
+          await tx.deleteOperation("ab");
+          throw new Error("rollback");
+        })
+        .catch(() => undefined);
+      await storage.transaction(async (tx) => {
+        await tx.deleteOperation("a");
+        await tx.deleteProjection("a");
+        await tx.deleteMeta("a");
+        await tx.deleteMeta("missing");
+      });
+      await storage.read(async (tx) => {
+        expect((await tx.listOperationsByState("local")).map((o) => o.operationId)).toEqual(["ab"]);
+        expect((await tx.listProjections("a")).map((r) => r.key)).toEqual(["ab"]);
+        expect([await tx.getMeta("a"), await tx.getMeta("ab")]).toEqual([null, "ab"]);
+      });
+    });
+
     it("اللقطات والإسقاطات تُحفظ وتُقرأ", async () => {
       const storage = await make();
       await storage.transaction(async (tx) => {

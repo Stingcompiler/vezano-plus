@@ -1,9 +1,9 @@
-import { countPending, pushPending } from "@sting/app-core";
+import { countPending, pullPending, pushPending } from "@sting/app-core";
 import type { TransportFailure } from "@sting/sync-core";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 
-import { refreshCatalog, refreshParties } from "@/lib/catalog-refresh";
+import { refreshBalances, refreshCatalog, refreshParties } from "@/lib/catalog-refresh";
 import { newId } from "@/lib/crypto";
 import { useSession } from "@/lib/session";
 import { getStorage, wipeLocalStorage } from "@/lib/storage";
@@ -42,17 +42,21 @@ export function BackgroundSync() {
       busy.current = true;
       try {
         const storage = await getStorage();
-        if ((await countPending(storage)) > 0) {
-          await pushPending({
-            api,
-            storage,
-            requestId: newId,
-            onHalt: (failure) => onPushHalt(failure, { wipe: wipeLocalStorage, forgetDevice }),
-          });
-        }
+        const deps = {
+          api,
+          storage,
+          requestId: newId,
+          onHalt: (failure: Parameters<typeof onPushHalt>[0]) =>
+            onPushHalt(failure, { wipe: wipeLocalStorage, forgetDevice }),
+        };
+        if ((await countPending(storage)) > 0) await pushPending(deps);
+        // السحب أولاً: هو الذي يقول إن أرصدة الخادم تغيّرت من جهاز آخر فتُجلب الآن لا بعد عشر دقائق
+        // (docs/device-data-sync.md §٢)
+        await pullPending(deps);
         // نسخة الهاتف من الكتالوج والأرصدة: كانت لا تُحدَّث إلا بفتح شاشاتها (مراجعة 2026-12-23 م٧)
         await refreshCatalog(api);
         await refreshParties(api);
+        await refreshBalances(api);
       } catch {
         /* الشبكة سقطت أثناء المحاولة — الدورة التالية تعيد */
       } finally {

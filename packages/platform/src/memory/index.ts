@@ -62,6 +62,11 @@ class MemoryTx implements StorageTransaction {
     return Promise.resolve(out);
   }
 
+  deleteOperation(operationId: string): Promise<void> {
+    this.draft.ops.delete(operationId);
+    return Promise.resolve();
+  }
+
   nextLocalSeq(): Promise<number> {
     this.draft.localSeq += 1;
     return Promise.resolve(this.draft.localSeq);
@@ -107,6 +112,11 @@ class MemoryTx implements StorageTransaction {
     return Promise.resolve();
   }
 
+  deleteProjection(key: string): Promise<void> {
+    this.draft.projections.delete(key);
+    return Promise.resolve();
+  }
+
   listProjections(prefix: string): Promise<ProjectionRow[]> {
     return Promise.resolve(
       [...this.draft.projections.values()].filter((r) => r.key.startsWith(prefix)),
@@ -119,6 +129,11 @@ class MemoryTx implements StorageTransaction {
 
   putMeta(key: string, value: string): Promise<void> {
     this.draft.meta.set(key, { key, value });
+    return Promise.resolve();
+  }
+
+  deleteMeta(key: string): Promise<void> {
+    this.draft.meta.delete(key);
     return Promise.resolve();
   }
 }
