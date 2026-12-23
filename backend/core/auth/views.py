@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from core import ratelimit
 from core.auth import device_refresh
 from core.auth.tokens import AuthContext, issue_session_tokens, revoke_session, rotate_refresh
 from core.models import Tenant, User
@@ -36,13 +37,19 @@ class RefreshSerializer(serializers.Serializer[dict[str, Any]]):
     refresh = serializers.CharField()
 
 
+LOGIN_FAILURES = 10
+LOGIN_WINDOW_SECONDS = 15 * 60
+
+
 class LoginView(APIView):
     """دخول حساب (مالك/موظف) بمستأجر + اسم + كلمة سر؛ PIN المحلي لا يمرّ من هنا (§٩.١)."""
 
     permission_classes = (AllowAny,)
     authentication_classes = ()
 
-    @extend_schema(request=LoginSerializer, responses={200: TokenPairSerializer})
+    @extend_schema(
+        request=LoginSerializer, responses={200: TokenPairSerializer, 401: None, 429: None}
+    )
     def post(self, request: Request) -> Response:
         s = LoginSerializer(data=request.data)
         s.is_valid(raise_exception=True)
@@ -51,6 +58,14 @@ class LoginView(APIView):
             s.validated_data["username"],
             s.validated_data["password"],
         )
+        # تخمين كلمة السر: الحدّ لكل حساب لا لكل عنوان (م١٧)
+        subject = f"{tenant_id}:{username}"
+        if ratelimit.count("login", subject) >= LOGIN_FAILURES:
+            return Response(
+                {"detail": "retry_after", "retry_after_seconds": LOGIN_WINDOW_SECONDS},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+                headers={"Retry-After": str(LOGIN_WINDOW_SECONDS)},
+            )
         with platform_context():
             if not Tenant.unscoped.filter(id=tenant_id).exists():
                 # رسالة موحدة لا تكشف وجود المستأجر (R-05 «الرفض لا يسرّب»)
@@ -61,9 +76,11 @@ class LoginView(APIView):
                 tenant_id=tenant_id, username=username, is_active=True
             ).first()
             if user is None or not user.check_password(password):
+                ratelimit.hit("login", subject, LOGIN_WINDOW_SECONDS)
                 return Response(
                     {"detail": "invalid_credentials"}, status=status.HTTP_401_UNAUTHORIZED
                 )
+            ratelimit.clear("login", subject)
             session, refresh = issue_session_tokens(
                 user, user_agent=request.META.get("HTTP_USER_AGENT", "")
             )

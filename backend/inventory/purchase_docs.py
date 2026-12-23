@@ -26,6 +26,7 @@ from django.utils import timezone
 
 from core import audit, home, permissions
 from core.models import User
+from core.numbering import next_number
 from core.tenancy import require_tenant
 from inventory.models import (
     GoodsReceipt,
@@ -58,11 +59,11 @@ def approval_limit(viewer: home.Viewer) -> int | None:
 
 
 def _doc_number() -> str:
-    return str(PurchaseDocument.objects.count() + 1)
+    return str(next_number(PurchaseDocument.objects.all(), fmt=str))
 
 
 def _ret_number() -> str:
-    return str(PurchaseReturn.objects.count() + 1)
+    return str(next_number(PurchaseReturn.objects.all(), fmt=str))
 
 
 def _weighted_avg_cost(item_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:

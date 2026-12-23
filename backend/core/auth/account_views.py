@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from django.conf import settings
 from django.db import connection
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers, status
@@ -16,6 +17,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core import ratelimit
 from core.auth import verify
 from core.auth.accounts import (
     AccountExists,
@@ -32,6 +34,7 @@ from core.auth.accounts import (
     require_signup_identifier,
 )
 from core.models import VerificationCode
+from core.public_views import client_ip
 
 # رموز الحسابات وحدها — غرضا طلب الجولة ومتابعته لهما مساراتهما العامة (0005 §١٤٧)
 PURPOSES = [VerificationCode.Purpose.REGISTER.value, VerificationCode.Purpose.RECOVER.value]
@@ -290,6 +293,16 @@ class VerifyRequestView(APIView):
             # طلب تجربة مكرَّر ببريد أو رقم حسابٍ قائم: يُقال قبل إرسال الرمز (0005 §٢٦١)
             if prior_application(normalized, s.validated_data.get("contact_phone", "")):
                 return Response({"detail": "already_applied", "policy": policy}, status=409)
+        # لكل عنوان: المعرّفات تتبدّل فلا يكفي حدّ المعرّف وحده (ضخّ الرسائل — م٩). الحدّ واسع لأن
+        # شبكات الجوال تُخرج زبائن كثيرين من عنوان واحد
+        if (
+            ratelimit.hit("verify-send", client_ip(request), 3600)
+            > settings.STING_CODES_PER_ADDRESS_PER_HOUR
+        ):
+            return Response(
+                {"detail": "resend_limit", "manual_suggested": True, "policy": policy},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
         try:
             r = verify.request_code(s.validated_data["identifier"], s.validated_data["purpose"])
         except ValueError:

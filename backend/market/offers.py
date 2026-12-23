@@ -14,6 +14,7 @@ from django.utils import timezone
 from catalog.models import Item
 from core import audit, home, permissions
 from core.models import Tenant, User
+from core.numbering import next_number
 from core.subscription import has_feature
 from core.tenancy import require_tenant
 from market.models import MarketAccount, MarketOffer, MarketProfile
@@ -300,7 +301,7 @@ def save(
     o = offer or MarketOffer(
         tenant_id=require_tenant(),
         created_by_name=actor.display_name,
-        number=MarketOffer.objects.count() + 1,
+        number=next_number(MarketOffer.objects.all()),
     )
     before = (o.price_minor, o.unit_code, o.min_order_qty)
     _apply(o, data)

@@ -18,6 +18,7 @@ from django.utils import timezone
 
 from core import audit, home
 from core.models import Tenant, User
+from core.numbering import next_number
 from core.tenancy import platform_context, require_tenant
 from market.models import MarketAccount, MarketInvite, MarketOffer, MarketProfile, MarketReport
 from market.offers import can_publish
@@ -542,7 +543,7 @@ def report(
         raise MarketRejected("target_is_self", "target")
     r: MarketReport = MarketReport.objects.create(
         tenant_id=require_tenant(),
-        number=MarketReport.objects.count() + 1,
+        number=next_number(MarketReport.objects.all()),
         target_offer_id=offer_id or None,
         target_tenant_id=supplier_tenant_id or None,
         target_label=label,
