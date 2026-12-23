@@ -1,7 +1,13 @@
-import { putLocalItem, refreshLocalItems, type ServerItemsPage } from "@sting/sync-core";
+import {
+  putLocalItem,
+  refreshLocalItems,
+  refreshLocalParties,
+  type ServerItemsPage,
+} from "@sting/sync-core";
 
 import { api } from "@/lib/api";
 import { getStorage } from "@/lib/storage";
+import { countPending } from "@/lib/sync";
 
 /**
  * نسخة الكتالوج على الجهاز من الخادم (0005 §٢٨٠): الملصقات ونقطة البيع تقرآن المحلي وحده، وPULL غير
@@ -37,4 +43,26 @@ export async function keepLocalItem(card: { readonly id: string }): Promise<void
   } catch {
     /* يلحق به التحديث الدوري */
   }
+}
+
+/**
+ * الأطراف وأرصدتها إلى نسخة الجهاز (مراجعة 2026-12-23 م٧) — مرة كل عشر دقائق على الأكثر وبلا معلّق.
+ */
+export function refreshParties(): Promise<number | null> {
+  const storage = getStorage();
+  return refreshLocalParties(
+    storage,
+    async (kind) => {
+      try {
+        const { data, response } = await api().GET("/api/parties/list", {
+          params: { query: { kind } },
+        });
+        if (response.status === 403) return "denied";
+        return response.ok && data ? data : null;
+      } catch {
+        return null;
+      }
+    },
+    async () => (await countPending()) === 0,
+  );
 }

@@ -113,3 +113,51 @@ export async function readPendingCreditByParty(
     return out;
   });
 }
+
+export const PARTIES_REFRESHED_META = "parties.refreshed_at";
+/** تحديث الأطراف في الخلفية مرة كل عشر دقائق على الأكثر، كالكتالوج. */
+export const PARTIES_REFRESH_EVERY_MS = 10 * 60 * 1000;
+
+export type PartyKind = "customers" | "suppliers";
+export interface ServerPartyList {
+  readonly rows: readonly ServerParty[];
+  readonly as_of: string;
+}
+
+/**
+ * الأطراف وأرصدتها إلى نسخة الجهاز في الخلفية (مراجعة 2026-12-23 م٧): كانت لا تُحدَّث إلا بفتح قائمة
+ * العملاء نفسها، فجهاز يبيع بالآجل يرى رصيداً من يوم تجهيزه. القائمة نفسها والكتابة نفسها — «خادمي بوقت
+ * تغطيته + معلّق هذا الجهاز» — فلا يُجمع بيع مرتين.
+ *
+ * `idle`: لا معلّق على الجهاز، ويُسأل قبل الجلب وبعده. بيع حُفظ أثناء الجلب وقته قبل `as_of` ولا يشمله
+ * رصيد الخادم، فتُترك هذه الدورة لما بعدها. يعيد عدد الأطراف المكتوبة أو `null` إن لم يُكتب شيء.
+ */
+export async function refreshLocalParties(
+  storage: StoragePort,
+  fetchList: (kind: PartyKind) => Promise<ServerPartyList | "denied" | null>,
+  idle: () => Promise<boolean>,
+  now: () => Date = () => new Date(),
+): Promise<number | null> {
+  const last = await storage.read((tx) => tx.getMeta(PARTIES_REFRESHED_META));
+  if (last && now().getTime() - Date.parse(last) < PARTIES_REFRESH_EVERY_MS) return null;
+  if (!(await idle())) return null;
+  const customers = await fetchList("customers");
+  const suppliers = customers && (await fetchList("suppliers"));
+  if (!customers || !suppliers || !(await idle())) return null;
+  let written = 0;
+  // العميل المورد في القائمتين بالرصيد نفسه؛ العملاء آخراً ليبقى وقت المطابقة وقتهم
+  for (const list of [suppliers, customers]) {
+    if (list === "denied") continue;
+    // من لا يرى المال تصله الأسماء بأرصدة فارغة: لا تمحو ما نزل مع تجهيز الجهاز
+    const rows = list.rows.map((r) => {
+      if (r.balance_minor !== "") return r;
+      const { balance_minor, balance_as_of, supplier_owed_minor, ...names } = r;
+      void [balance_minor, balance_as_of, supplier_owed_minor];
+      return names as ServerParty;
+    });
+    await storeParties(storage, rows, list.as_of);
+    written += rows.length;
+  }
+  await storage.transaction((tx) => tx.putMeta(PARTIES_REFRESHED_META, now().toISOString()));
+  return written;
+}

@@ -3,6 +3,7 @@ import type { TransportFailure } from "@sting/sync-core";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 
+import { refreshCatalog, refreshParties } from "@/lib/catalog-refresh";
 import { newId } from "@/lib/crypto";
 import { useSession } from "@/lib/session";
 import { getStorage, wipeLocalStorage } from "@/lib/storage";
@@ -49,6 +50,9 @@ export function BackgroundSync() {
             onHalt: (failure) => onPushHalt(failure, { wipe: wipeLocalStorage, forgetDevice }),
           });
         }
+        // نسخة الهاتف من الكتالوج والأرصدة: كانت لا تُحدَّث إلا بفتح شاشاتها (مراجعة 2026-12-23 م٧)
+        await refreshCatalog(api);
+        await refreshParties(api);
       } catch {
         /* الشبكة سقطت أثناء المحاولة — الدورة التالية تعيد */
       } finally {
