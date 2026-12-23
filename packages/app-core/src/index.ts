@@ -69,3 +69,9 @@ export {
   purchaseOrderShareText,
   whatsappShareUrl,
 } from "./purchase-order";
+export {
+  clientErrorReport,
+  type ClientErrorReport,
+  maskPath,
+  sendClientError,
+} from "./client-error";

@@ -157,6 +157,9 @@ test.describe("PUB-01", () => {
     page,
     context,
   }, info) => {
+    // خادم التطوير يعيد تحميل الصفحة حين يُترجم مساراً طلبه اختبار موازٍ؛ وإعادة التحميل وهي بلا اتصال
+    // تترك صفحة فارغة. نقطع قناته هنا وحدها — لا وجود لها في الإنتاج، والنصوص المفحوصة كما هي
+    await page.routeWebSocket(/_next\/webpack-hmr/, () => {});
     await page.route("**/api/public/plans", (route) => route.fulfill(json(200, PLANS)));
     await page.goto("/");
     await expectFrame(page, info, {

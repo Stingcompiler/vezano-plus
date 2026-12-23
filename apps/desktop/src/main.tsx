@@ -7,11 +7,19 @@ import "./desktop.css";
 
 import { StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router";
+import {
+  createBrowserRouter,
+  Navigate,
+  Outlet,
+  RouterProvider,
+  useLocation,
+  useRouteError,
+} from "react-router";
 
 import { Providers } from "@/app/providers";
 
 import * as NotFound from "@/app/not-found";
+import { Crash } from "@/features/public/crash";
 
 import { PageHost } from "./page-host";
 import { DesktopRoot } from "./platform/desktop-root";
@@ -54,29 +62,41 @@ function Root() {
   );
 }
 
+/** مقابل `app/error.tsx` في Next: شاشة سقطت (مراجعة 2026-12-23 م٢٢). */
+function DeskCrash() {
+  return <Crash error={useRouteError()} app="desktop" />;
+}
+
 const router = createBrowserRouter([
   {
     element: <Root />,
+    errorElement: <DeskCrash />,
     children: [
-      ...ROUTES.map((r) => ({
-        path: r.path,
-        element:
-          r.path === "/" && inTauri ? (
-            <DesktopRoot />
-          ) : r.path === "/notify" && inTauri ? (
-            // إذن Web Push لا معنى له داخل التطبيق: أي رابط إليه يفتح إشعارات الحاسوب (0005 §٢٦٢)
-            <Navigate to="/desktop/notifications" replace />
-          ) : (
-            <PageHost mod={r.mod} />
-          ),
-      })),
-      // شاشات الحاسوب وحده (DESK-01…05) — لا مقابل لها في الويب
-      { path: "/desktop/welcome", element: <DeskWelcome /> },
-      { path: "/desktop/setup", element: <DeskSetup /> },
-      { path: "/desktop/printers", element: <DeskPrinters /> },
-      { path: "/desktop/shortcuts", element: <DeskShortcuts /> },
-      { path: "/desktop/notifications", element: <DeskNotifications /> },
-      { path: "*", element: <PageHost mod={NotFound} /> },
+      // حدّ داخل الجذر: الشاشة تسقط وحدها، والجلسة والرفع الخلفي يبقيان
+      {
+        errorElement: <DeskCrash />,
+        children: [
+          ...ROUTES.map((r) => ({
+            path: r.path,
+            element:
+              r.path === "/" && inTauri ? (
+                <DesktopRoot />
+              ) : r.path === "/notify" && inTauri ? (
+                // إذن Web Push لا معنى له داخل التطبيق: أي رابط إليه يفتح إشعارات الحاسوب (0005 §٢٦٢)
+                <Navigate to="/desktop/notifications" replace />
+              ) : (
+                <PageHost mod={r.mod} />
+              ),
+          })),
+          // شاشات الحاسوب وحده (DESK-01…05) — لا مقابل لها في الويب
+          { path: "/desktop/welcome", element: <DeskWelcome /> },
+          { path: "/desktop/setup", element: <DeskSetup /> },
+          { path: "/desktop/printers", element: <DeskPrinters /> },
+          { path: "/desktop/shortcuts", element: <DeskShortcuts /> },
+          { path: "/desktop/notifications", element: <DeskNotifications /> },
+          { path: "*", element: <PageHost mod={NotFound} /> },
+        ],
+      },
     ],
   },
 ]);

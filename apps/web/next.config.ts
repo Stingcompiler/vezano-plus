@@ -47,8 +47,9 @@ const config: NextConfig = {
     middlewareClientMaxBodySize: "520mb",
   },
   // ترويسات الأمان (0005 §١٥٤): لا تضمين في إطار غريب (clickjacking)، ولا تخمين نوع المحتوى، ولا
-  // تسريب المسار الكامل لمواقع أخرى، وHTTPS إلزامي سنة. لا CSP كامل بعد: CSS المضمَّن (inlineCss)
-  // وسكربتات Next المضمَّنة تحتاج nonce — `frame-ancestors` وحده يكفي ضد التضمين.
+  // تسريب المسار الكامل لمواقع أخرى، وHTTPS إلزامي سنة. السكربت من أصل الموقع وحده (مراجعة 2026-12-23
+  // م٢٤): لا ملف من موقع آخر ولا eval. المضمَّن مسموح لأن الصفحات ثابتة وسكربتات Next فيها بلا nonce.
+  // التطوير يحتاج eval للتحديث الحيّ.
   headers() {
     return Promise.resolve([
       {
@@ -58,7 +59,14 @@ const config: NextConfig = {
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
           {
             key: "Content-Security-Policy",
-            value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
+            value: [
+              `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"}`,
+              "worker-src 'self'",
+              "form-action 'self'",
+              "frame-ancestors 'self'",
+              "base-uri 'self'",
+              "object-src 'none'",
+            ].join("; "),
           },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           {

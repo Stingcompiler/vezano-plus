@@ -1,5 +1,5 @@
 /* مولَّد آلياً من شاشات الويب (pnpm --filter @sting/texts generate) — لا يُحرَّر يدوياً. */
-/* 255 مفتاحاً، 7533 نصاً مختلفاً. */
+/* 256 مفتاحاً، 7533 نصاً مختلفاً. */
 export const TEXTS = {
   "ACC-01": [
     "أدير متجراً — إنشاء منشأة جديدة",
@@ -10209,6 +10209,11 @@ export const TEXTS = {
   ],
   "shared:features/pos/use-sale.ts": ["٠١٢٣٤٥٦٧٨٩", "٫"],
   "shared:features/public/brand-mark.tsx": ["بلص", "فيزانو"],
+  "shared:features/public/crash.tsx": [
+    "أعد المحاولة",
+    "الصفحة الرئيسية",
+    "تعذّر التحميل. أعد المحاولة.",
+  ],
   "shared:features/public/demo-api.ts": [
     "أدخل الرمز.",
     "أُرسل رمز قبل قليل — انتظر قليلاً ثم اطلب رمزاً جديداً.",
