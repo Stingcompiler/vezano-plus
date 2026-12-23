@@ -63,6 +63,8 @@ export interface StorageTransaction {
   getOperation(operationId: string): Promise<StoredOperation | null>;
   putOperation(op: StoredOperation): Promise<void>;
   listOperationsByState(state: LocalOpState): Promise<StoredOperation[]>;
+  /** للتقليم وحده (docs/device-data-sync.md §٣): مع إسقاطاتها في المعاملة نفسها، ولا غير المؤكدة. */
+  deleteOperation(operationId: string): Promise<void>;
   /** التخصيص داخل المعاملة — إعادة الضغط لا تنشئ هوية جديدة لنفس الحفظ (§٨.٢). */
   nextLocalSeq(): Promise<number>;
   /** آخر رقم إنشاء محلي مخصَّص — يُسجَّل حدَّ استقبال مرشح اللقطة `local_frontier` (§٨.٩ بند ٢). */
@@ -75,10 +77,12 @@ export interface StorageTransaction {
   listSnapshots(): Promise<SnapshotRow[]>;
   getProjection(key: string): Promise<ProjectionRow | null>;
   putProjection(row: ProjectionRow): Promise<void>;
+  deleteProjection(key: string): Promise<void>;
   /** إسقاطات تبدأ مفاتيحها بالبادئة — للبحث المحلي بلا اتصال (HOME-03). */
   listProjections(prefix: string): Promise<ProjectionRow[]>;
   getMeta(key: string): Promise<string | null>;
   putMeta(key: string, value: string): Promise<void>;
+  deleteMeta(key: string): Promise<void>;
 }
 
 export interface StoragePort {

@@ -144,6 +144,10 @@ class SqliteTx implements StorageTransaction {
     return rows.map((r) => JSON.parse(r.json) as StoredOperation);
   }
 
+  async deleteOperation(operationId: string): Promise<void> {
+    await this.db.run("DELETE FROM operations WHERE operation_id = ?", [operationId]);
+  }
+
   async nextLocalSeq(): Promise<number> {
     await this.db.run("UPDATE counters SET value = value + 1 WHERE name = 'local_seq'", []);
     return this.currentLocalSeq();
@@ -219,6 +223,10 @@ class SqliteTx implements StorageTransaction {
     );
   }
 
+  async deleteProjection(key: string): Promise<void> {
+    await this.db.run("DELETE FROM projections WHERE key = ?", [key]);
+  }
+
   async listProjections(prefix: string): Promise<ProjectionRow[]> {
     // نطاق على المفتاح الأساسي (يستعمل الفهرس) بدل LIKE الذي يحتاج تهريب % و _
     const upper = prefixUpperBound(prefix);
@@ -251,6 +259,10 @@ class SqliteTx implements StorageTransaction {
        ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
       [key, value],
     );
+  }
+
+  async deleteMeta(key: string): Promise<void> {
+    await this.db.run("DELETE FROM meta WHERE key = ?", [key]);
   }
 }
 

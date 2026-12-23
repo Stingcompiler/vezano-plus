@@ -1,7 +1,9 @@
 import {
   putLocalItem,
+  refreshLocalBalances,
   refreshLocalItems,
   refreshLocalParties,
+  type ServerBalances,
   type ServerItemsPage,
 } from "@sting/sync-core";
 
@@ -65,4 +67,27 @@ export function refreshParties(): Promise<number | null> {
     },
     async () => (await countPending()) === 0,
   );
+}
+
+/**
+ * أرصدة مخزون فرع الجهاز (docs/device-data-sync.md §٢.٤) — حين لا يُحفظ شيء أثناء الجلب.
+ *
+ * `branchId` فرع جلسة الجهاز القائمة، ويُرسل صراحةً: قبل تجديدها (أو إن فشل) الجلسة جلسة حساب، والخادم
+ * حينها يعيد أول فروع المستخدم — فكان رصيد فرع آخر يُكتب على هذا الجهاز. بلا جلسة جهاز لا جلب.
+ */
+export function refreshBalances(branchId: string | null | undefined): Promise<number | null> {
+  if (!branchId) return Promise.resolve(null);
+  return refreshLocalBalances(getStorage(), async () => {
+    try {
+      const { data, response } = await api().GET("/api/catalog/balances", {
+        params: { query: { branch_id: branchId } },
+      });
+      const body = data as unknown as Partial<ServerBalances> | undefined;
+      return response.ok && body?.as_of && body.balances
+        ? { as_of: body.as_of, balances: body.balances }
+        : null;
+    } catch {
+      return null;
+    }
+  });
 }

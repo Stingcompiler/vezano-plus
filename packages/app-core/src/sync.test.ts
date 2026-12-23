@@ -9,7 +9,7 @@ import {
 } from "@sting/sync-core";
 import { describe, expect, it } from "vitest";
 
-import { classifyFailure, countPending, pushPending, readLastPush } from "./sync";
+import { classifyFailure, countPending, pullPending, pushPending, readLastPush } from "./sync";
 
 const draft: OperationDraft = {
   operationId: "00000000-0000-7000-8000-000000000001",
@@ -216,5 +216,66 @@ describe("pushPending", () => {
     // والدورة التالية تجرّبها من جديد
     await pushPending({ api, storage, requestId });
     expect(calls[2]?.operations).toHaveLength(50);
+  });
+});
+
+describe("السحب عبر عميل العقود (docs/device-data-sync.md)", () => {
+  const ready = async () => {
+    const storage = new MemoryStorage();
+    await storage.transaction((tx) => tx.putMeta("sync_epoch", "E1"));
+    return storage;
+  };
+  const deps = (reply: (env: PushEnvelope) => { status: number; body: unknown }) => {
+    const { api, calls } = fakeApi(reply);
+    return { api, calls };
+  };
+
+  it("جيل جديد أو جهاز مسحوب يمرّ إلى onHalt، والعابر لا", async () => {
+    for (const [status, body, kind] of [
+      [409, { detail: "epoch_mismatch", sync_epoch: "E2" }, "epoch_mismatch"],
+      [403, { detail: "device_revoked" }, "auth"],
+      [503, {}, null],
+    ] as const) {
+      const storage = await ready();
+      const halts: string[] = [];
+      const { api } = deps(() => ({ status, body }));
+      await pullPending({
+        api,
+        storage,
+        requestId: () => "r",
+        onHalt: (f, epoch) => {
+          halts.push(`${f.kind}:${epoch}`);
+          return Promise.resolve();
+        },
+      });
+      expect(halts).toEqual(kind ? [`${kind}:E1`] : []);
+    }
+  });
+
+  it("بلا جلسة جهاز: تُجدَّد مرة ثم يُعاد السحب", async () => {
+    const storage = await ready();
+    let renewed = 0;
+    const { api, calls } = deps(() =>
+      renewed
+        ? {
+            status: 200,
+            body: {
+              sync_epoch: "E1",
+              entities: [],
+              operation_projections: [],
+              cursors: [],
+              has_more: false,
+            },
+          }
+        : { status: 403, body: { detail: "device_session_required" } },
+    );
+    const out = await pullPending({
+      api,
+      storage,
+      requestId: () => "r",
+      renewDevice: () => Promise.resolve(++renewed > 0),
+    });
+    expect(out).toMatchObject({ kind: "applied", caughtUp: true });
+    expect([renewed, calls.length]).toEqual([1, 2]);
   });
 });

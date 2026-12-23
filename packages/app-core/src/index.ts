@@ -30,6 +30,7 @@ export {
   LAST_PUSH_META,
   type LastPush,
   needsDeviceSession,
+  pullPending,
   pushPending,
   type PushDeps,
   type ReachStatus,

@@ -14,6 +14,10 @@ import {
   type PushOnceOutcome,
   pushOnce,
   type PushResponse,
+  type PullOutcome,
+  type PullPage,
+  type PullTransport,
+  pullRemote,
   type PushTransport,
   recoverInFlight,
   type TransportFailure,
@@ -211,6 +215,56 @@ export async function pushPending(
       } satisfies LastPush),
     ),
   );
+  return out;
+}
+
+export function createPullTransport(api: ContractsClient): PullTransport {
+  return {
+    async pull(envelope) {
+      const { data, error, response } = await api.POST("/api/sync/pull", {
+        body: {
+          ...envelope,
+          groups: [...envelope.groups],
+          cursors: envelope.cursors.map((c) => ({ ...c })),
+        },
+      });
+      const err = error as unknown as { detail?: string; sync_epoch?: string } | undefined;
+      if (response.ok && data) return { ok: true, response: data as unknown as PullPage };
+      if (response.status === 401 || response.status === 403)
+        return { ok: false, kind: "auth", status: response.status, detail: err?.detail ?? "" };
+      if (response.status === 409)
+        return { ok: false, kind: "epoch_mismatch", currentEpoch: err?.sync_epoch ?? "" };
+      return classifyFailure(response.status, err?.detail);
+    },
+  };
+}
+
+/**
+ * ما كتبته الأجهزة الأخرى إلى هذا الجهاز (docs/device-data-sync.md §٢). التوقف بإشارة — جيل جديد أو جهاز
+ * مسحوب أو ممحوّ — سياسته سياسة الرفع نفسها (`onHalt`)، والعابر ينتظر الدورة التالية.
+ */
+export async function pullPending(deps: PushDeps): Promise<PullOutcome> {
+  const run = () =>
+    pullRemote(deps.storage, {
+      transport: createPullTransport(deps.api),
+      requestId: deps.requestId,
+    });
+  let out = await run();
+  if (
+    deps.renewDevice &&
+    out.kind === "failed" &&
+    out.failure.kind === "auth" &&
+    needsDeviceSession(out.failure.status, out.failure.detail) &&
+    (await deps.renewDevice())
+  )
+    out = await run();
+  if (
+    out.kind === "failed" &&
+    (out.failure.kind === "auth" || out.failure.kind === "epoch_mismatch")
+  ) {
+    const epoch = (await deps.storage.read((tx) => tx.getMeta("sync_epoch"))) ?? "";
+    await deps.onHalt?.(out.failure, epoch);
+  }
   return out;
 }
 

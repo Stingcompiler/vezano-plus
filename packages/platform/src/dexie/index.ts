@@ -69,6 +69,10 @@ class DexieTx implements StorageTransaction {
     return rows.sort((a, b) => a.createdLocalSeq - b.createdLocalSeq);
   }
 
+  async deleteOperation(operationId: string): Promise<void> {
+    await this.db.operations.delete(operationId);
+  }
+
   async nextLocalSeq(): Promise<number> {
     const current = await this.db.meta.get(LOCAL_SEQ_KEY);
     const next = (current ? Number(current.value) : 0) + 1;
@@ -121,6 +125,10 @@ class DexieTx implements StorageTransaction {
     await this.db.projections.put({ ...row });
   }
 
+  async deleteProjection(key: string): Promise<void> {
+    await this.db.projections.delete(key);
+  }
+
   async listProjections(prefix: string): Promise<ProjectionRow[]> {
     return this.db.projections.where("key").startsWith(prefix).toArray();
   }
@@ -131,6 +139,10 @@ class DexieTx implements StorageTransaction {
 
   async putMeta(key: string, value: string): Promise<void> {
     await this.db.meta.put({ key, value });
+  }
+
+  async deleteMeta(key: string): Promise<void> {
+    await this.db.meta.delete(key);
   }
 }
 

@@ -15,6 +15,7 @@ import { isStaleEpoch } from "./epoch";
 import { DEFAULT_RETRY, type RetryPolicy, retryDelayMs } from "./retry";
 import { type AttemptEntry, attemptsKey, LAST_OK_META } from "./sync-log";
 import {
+  type MemberReceipt,
   PROTOCOL_VERSION,
   type OperationResult,
   type PushEnvelope,
@@ -60,7 +61,7 @@ const MAX_LOG = 30;
 
 /** يحسب قيمة سجل العملية الجديدة — نقي بلا وعود؛ القراءة والكتابة على `tx` مباشرةً في موضع الاستدعاء
  * (تحت Dexie أي وعد وسيط بين طلبين يُغلق المعاملة قبل أوانها). */
-function appended(raw: string | null, entry: AttemptEntry): string {
+export function appended(raw: string | null, entry: AttemptEntry): string {
   const list = raw ? (JSON.parse(raw) as AttemptEntry[]) : [];
   list.push(entry);
   return JSON.stringify(list.slice(-MAX_LOG));
@@ -116,6 +117,22 @@ function toEnvelope(
   };
 }
 
+/** العملية بعد قبول الخادم لها — الانتقال نفسه من ردّ الرفع ومن السحب (§٨.٧). */
+export function acceptedOperation(
+  op: StoredOperation,
+  receipts: readonly MemberReceipt[],
+): StoredOperation {
+  const seqs = new Map(receipts.map((m) => [`${m.entity}|${m.id}`, m.server_seq]));
+  return {
+    ...op,
+    state: "synced",
+    members: op.members.map((m) => ({
+      ...m,
+      serverSeq: seqs.get(`${m.entity}|${m.id}`) ?? m.serverSeq,
+    })),
+  };
+}
+
 /** يطبّق نتائج النقل على العمليات المحلية ذرياً؛ يُصدَّر لاستعماله من مسار PULL أيضاً (§٨.٧: ACK وPULL نفس الانتقال). */
 export async function applyResults(
   storage: StoragePort,
@@ -128,21 +145,10 @@ export async function applyResults(
       if (!op || op.state === "synced") continue; // الحدث الواحد لا يحسب مرتين (§٨.٨)
       switch (r.status) {
         case "accepted":
-        case "duplicate": {
-          const seqs = new Map(
-            (r.member_receipts ?? []).map((m) => [`${m.entity}|${m.id}`, m.server_seq]),
-          );
-          await tx.putOperation({
-            ...op,
-            state: "synced",
-            members: op.members.map((m) => ({
-              ...m,
-              serverSeq: seqs.get(`${m.entity}|${m.id}`) ?? m.serverSeq,
-            })),
-          });
+        case "duplicate":
+          await tx.putOperation(acceptedOperation(op, r.member_receipts ?? []));
           counts.synced++;
           break;
-        }
         case "conflicted":
           await tx.putOperation({ ...op, state: "conflict" });
           counts.conflicted++;
