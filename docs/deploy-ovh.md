@@ -100,7 +100,7 @@ cd vezano-plus && git pull && cd deploy/ovh && docker compose up -d --build
 
 الصورة ترجع، والهجرات لا ترجع وحدها: `api` يطبّق الهجرات الجديدة عند إقلاعه ولا يعكسها عند العودة إلى صورة أقدم.
 
-1. **قبل أي تحديث فيه هجرات** خذ نسخة: `docker compose exec worker /app/deploy/backup.sh`.
+1. **قبل أي تحديث فيه هجرات** خذ نسخة: `docker compose exec worker /app/deploy/backup.sh`. النشر التلقائي (`auto-deploy.sh`) يأخذها بنفسه قبل التشغيل ويتوقف إن فشلت (مراجعة 2026-12-23 م٥)؛ تظهر في «النسخ» بملاحظة «قبل نشر <الإيداع>».
 2. **إصدار بلا هجرات، أو بهجرات إضافية فقط** (جدول أو عمود جديد يقبل الفراغ، فهرس، تعبئة بيانات): ارجع بالصورة وحدها — الكود الأقدم يتجاهل ما لا يعرفه.
    ```bash
    cd vezano-plus && git checkout <الإيداع السابق> && cd deploy/ovh && docker compose up -d --build

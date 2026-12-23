@@ -48,6 +48,19 @@ done
 
 # الإصدار الظاهر للمستخدم يحمل الالتزام المنشور (فحص 2026-10-17 F13)
 "${COMPOSE[@]}" build --build-arg STING_BUILD_SHA="$sha" api web
+
+# نسخة قبل الترحيلات (مراجعة 2026-12-23 م٥): الحاوية الجديدة تُرحّل عند إقلاعها، والرجوع أدناه يعيد
+# الصور لا المخطط — فلا ترحيل بلا نسخة. تؤخذ بالعامل الحالي (الصورة السابقة) ويتوقف النشر إن فشلت.
+if "${COMPOSE[@]}" ps --status running --services 2>/dev/null | grep -qx worker; then
+  if ! "${COMPOSE[@]}" exec -T -e BACKUP_NOTE="pg_dump custom — قبل نشر ${sha:0:12}" \
+    worker /app/deploy/backup.sh; then
+    echo "مرفوض: فشلت النسخة قبل النشر — لم يُطبَّق شيء"
+    exit 4
+  fi
+else
+  echo "لا عامل يعمل — نشر بلا نسخة سابقة (أول تشغيل)"
+fi
+
 "${COMPOSE[@]}" up -d db api worker web
 
 healthy() {
