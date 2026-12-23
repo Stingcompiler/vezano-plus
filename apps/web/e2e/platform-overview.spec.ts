@@ -171,7 +171,11 @@ test.describe("PLT-00", () => {
     await expect(page).toHaveURL(/\/platform\/tenants\?filter=active$/);
     // بلا Cookie صالح: الدخول بوجهته، ثم العودة إليها بعد الدخول
     await page.unroute("**/api/platform/resume");
-    await page.route("**/api/platform/resume", (route) => route.fulfill(json(401, {})));
+    let denied = 0;
+    await page.route("**/api/platform/resume", (route) => {
+      denied += 1;
+      return route.fulfill(json(401, {}));
+    });
     await page.route("**/api/platform/login", (route) =>
       route.fulfill(
         json(200, { access: "op", refresh: "r", session_id: "s", display_name: "هدى — تشغيل" }),
@@ -184,7 +188,10 @@ test.describe("PLT-00", () => {
     await page.getByLabel("بريد المشغّل").fill("ops.huda@sting.internal");
     await page.getByLabel("كلمة المرور").fill("very-secret-ops");
     await page.getByRole("button", { name: "دخول مساحة المشغّل" }).click();
+    // الشاشة نفسها لا العنوان وحده: كان الحاجز يستأنف ثانيةً بعد الدخول فيمرّ العنوان لحظةً ثم يعود إلى الدخول
+    await expect(page.locator('[data-screen="PLT-02"]')).toBeVisible();
     await expect(page).toHaveURL(/\/platform\/tenants\?filter=active$/);
+    expect(denied).toBe(1);
   });
 
   test("ready: العدّادات بختم وقتها و«يحتاج انتباهاً»؛ بطاقة «موقوفون» تفتح المستأجرين بمرشّحها", async ({
