@@ -28,7 +28,9 @@ export function OperatorGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (ready || isLogin) return;
     let alive = true;
-    void resumeOperator().then((ok) => {
+    // الحاجز يبقى مركّباً عبر صفحة الدخول: بعد دخول ناجح الرمز في الذاكرة، فلا استئناف ثانٍ قد يفشل فيعيد إليها
+    const session = operatorToken() ? Promise.resolve(true) : resumeOperator();
+    void session.then((ok) => {
       if (!alive) return;
       if (ok) setReady(true);
       else {
