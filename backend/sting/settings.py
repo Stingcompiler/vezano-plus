@@ -32,6 +32,21 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_CONTENT_TYPE_NOSNIFF = True
 
+# كلفة رسائل التحقق (مراجعة 2026-12-23 م٩): سقف لكل عنوان في الساعة، وسقف يومي لكل رسائل الهاتف
+STING_CODES_PER_ADDRESS_PER_HOUR = int(os.environ.get("STING_CODES_PER_ADDRESS_PER_HOUR", "30"))
+STING_PHONE_CODES_PER_DAY = int(os.environ.get("STING_PHONE_CODES_PER_DAY", "500"))
+
+# الحدود والأقفال مشتركة بين كل العمّال (م٢١): كانت في ذاكرة كل عملية، فيتضاعف كل حدّ بعددها ويُنسى
+# عند كل نشر. الجدول تنشئه هجرة core. التطوير والاختبار على الذاكرة المحلية
+if _PRODUCTION:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "sting_cache",
+            "OPTIONS": {"MAX_ENTRIES": 50_000},
+        }
+    }
+
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",

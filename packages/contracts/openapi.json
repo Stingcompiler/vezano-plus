@@ -574,6 +574,12 @@
               }
             },
             "description": ""
+          },
+          "401": {
+            "description": "No response body"
+          },
+          "429": {
+            "description": "No response body"
           }
         }
       }

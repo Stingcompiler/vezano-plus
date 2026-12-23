@@ -12,6 +12,7 @@ import pytest
 from django.test import Client
 
 from catalog.models import Item
+from catalog.tests.test_item_card import _make_manager
 from core.scenario import faults
 from core.scenario.seed import DEMO_CASHIER_IDENTIFIER, DEMO_PASSWORD, reset_scenario
 from core.tenancy import platform_context
@@ -172,9 +173,10 @@ def test_deactivation_arrives_as_explicit_witness_via_pull_and_bootstrap() -> No
     assert soap["payload"]["is_active"] is False and soap["payload"]["deactivated_at"]
     # تعطيل صنف بعد النسخة → يصل في PULL بحمولته المحدّثة
     sugar_id = next(e["id"] for e in page["entities"] if e["payload"].get("name") == "سكر")
-    assert (
-        api.post(f"/api/catalog/items/{sugar_id}/active", {"is_active": False}).status_code == 200
-    )
+    path = f"/api/catalog/items/{sugar_id}/active"
+    assert api.post(path, {"is_active": False}).status_code == 403  # الكاشير لا يعطّل صنفاً (م١٤)
+    _make_manager()
+    assert api.post(path, {"is_active": False}).status_code == 200
     pull = dev.post(
         "/api/sync/pull",
         {

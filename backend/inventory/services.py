@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from core.models import Branch
+from core.numbering import next_number
 from inventory.models import StockMovement
 
 
@@ -731,7 +732,9 @@ class AdjustmentRejected(Exception):
 def _next_adjustment_number() -> str:
     from inventory.models import StockAdjustment
 
-    return f"TS-{StockAdjustment.objects.count() + 1:04d}"
+    return str(
+        next_number(StockAdjustment.objects.all(), "adjustment_number", lambda n: f"TS-{n:04d}")
+    )
 
 
 def adjust_session(session: Any, *, reasons: Mapping[str, str], actor: Any) -> Any:
@@ -843,7 +846,7 @@ class DamageRejected(Exception):
 def _next_damage_number() -> str:
     from inventory.models import DamageRecord
 
-    return f"DMG-{DamageRecord.objects.count() + 1:04d}"
+    return str(next_number(DamageRecord.objects.all(), "damage_number", lambda n: f"DMG-{n:04d}"))
 
 
 def record_damage(

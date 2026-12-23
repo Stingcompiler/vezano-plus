@@ -187,7 +187,9 @@ def deliver_announcements() -> int:
     try:
         from stingops import announce
 
-        return announce.deliver_due()
+        delivered = announce.deliver_due()
+        announce.send_due_emails()
+        return delivered
     except Exception:  # noqa: BLE001
         log.exception("push: announcement delivery failed")
         return 0

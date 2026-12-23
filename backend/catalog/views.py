@@ -147,6 +147,17 @@ def _can_assign_barcodes(request: Request) -> bool:
     return v.is_owner or v.role_code == "manager"
 
 
+def _refuse_catalog_edit(request: Request) -> Response | None:
+    """معامل الوحدة وتعطيل الصنف يغيّران بيع المحل ومخزونه كله: ليسا للكاشير ولا لمن بلا دور
+    (مراجعة 2026-12-23 م١٤). المالك ومدير الفرع وأمين المخزن. داخل سياق المستأجر."""
+    auth = request.auth
+    if isinstance(auth, AuthContext):
+        v = home.viewer_for(auth.user, auth.device)
+        if v.is_owner or v.role_code in ("manager", "storekeeper"):
+            return None
+    return Response({"detail": "permission_denied"}, status=status.HTTP_403_FORBIDDEN)
+
+
 class BarcodeGenerateView(APIView):
     """«أنشئ باركوداً داخلياً» (CAT-02/CAT-03؛ 0005 §٢٦٩): الرقم التالي من عدّاد المنشأة — EAN-13
     بالبادئة 20. يُعاد للحقل ولا يُربط بصنف هنا؛ الحفظ يتحقق من تفرّده كأي باركود."""
@@ -498,6 +509,8 @@ class ItemUnitDetailView(APIView):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         with tenant_context(tid):
+            if (refused := _refuse_catalog_edit(request)) is not None:
+                return refused
             iu = (
                 ItemUnit.objects.filter(id=item_unit_id, item_id=item_id)
                 .select_related("item__base_unit", "unit")
@@ -540,6 +553,8 @@ class ItemActiveView(APIView):
         if tid is None:
             return Response({"detail": "tenant_session_required"}, status=status.HTTP_403_FORBIDDEN)
         with tenant_context(tid):
+            if (refused := _refuse_catalog_edit(request)) is not None:
+                return refused
             item = Item.objects.filter(id=item_id).first()
             if item is None:
                 return Response({"detail": "item_not_found"}, status=status.HTTP_404_NOT_FOUND)
