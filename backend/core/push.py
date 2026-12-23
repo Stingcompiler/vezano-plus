@@ -10,6 +10,7 @@ import json
 import os
 import uuid
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 from django.utils import timezone
 
@@ -112,6 +113,34 @@ def status_payload(device: Device) -> dict[str, Any]:
     }
 
 
+#: مزوّدو Web Push الذين تصدر عنهم نقاط النهاية في المتصفحات (كروم/إيدج-كروميوم، فايرفوكس، سفاري،
+#: إيدج القديم). أي عنوان غيرها يُرفض: كان أي جلسة جهاز تسجّل `http://db:5432` أو عنواناً داخلياً
+#: فيتصل به الخادم عند «إشعار تجريبي» — SSRF (مراجعة 2026-12-23 م٢).
+PUSH_HOSTS: tuple[str, ...] = (
+    "fcm.googleapis.com",
+    "android.googleapis.com",
+    "push.services.mozilla.com",
+    "web.push.apple.com",
+    "notify.windows.com",
+)
+
+#: ثوانٍ قبل التخلّي عن مزوّد بطيء — لا يعلّق خيط الطلب ولا حلقة الموزّع
+SEND_TIMEOUT_SECONDS = 10
+
+
+def is_push_endpoint(url: str) -> bool:
+    """https إلى مضيف أحد المزوّدين (أو نطاق فرعي منه)، بلا منفذ ولا بيانات دخول."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower().rstrip(".")
+    if parts.scheme != "https" or port not in (None, 443) or parts.username or parts.password:
+        return False
+    return any(host == h or host.endswith("." + h) for h in PUSH_HOSTS)
+
+
 class PushTarget(Protocol):
     """ما يلزم للإرسال: نقطة النهاية ومفتاحاها وحقول الحالة — لجهاز تاجر أو متصفح مشغّل."""
 
@@ -131,6 +160,9 @@ def deliver(ep: PushTarget, *, title: str, body: str, path: str, tag: str) -> di
     الحمولة `path` لا `url`: عامل الخدمة يفتح `data.path` عند النقر (0005 §٢١٦ — كان يفتح «/»)."""
     if not push_configured():
         return {"sent": False, "reason": "push_not_configured"}
+    if not is_push_endpoint(ep.endpoint):
+        # سجلّ قديم قبل التحقق عند التسجيل: لا يُتصل به أبداً
+        return {"sent": False, "reason": "endpoint_not_allowed"}
     payload = json.dumps({"kind": tag, "tag": tag, "title": title, "body": body, "path": path})
     try:
         from pywebpush import WebPushException, webpush
@@ -144,6 +176,7 @@ def deliver(ep: PushTarget, *, title: str, body: str, path: str, tag: str) -> di
             vapid_private_key=os.environ.get("STING_VAPID_PRIVATE_KEY", ""),
             vapid_claims={"sub": os.environ.get("STING_VAPID_SUBJECT", "mailto:plus@vezano.app")},
             ttl=3600,
+            timeout=SEND_TIMEOUT_SECONDS,
         )
     except WebPushException as e:  # pragma: no cover — يحتاج مزوّداً حقيقياً
         status = getattr(getattr(e, "response", None), "status_code", 0) or 0
