@@ -151,6 +151,7 @@ export function useSale() {
   });
   const [phase, setPhase] = useState<SavePhase>("idle");
   const [sale, setSale] = useState<LocalSale | null>(null);
+  const [saveError, setSaveError] = useState(false);
   const [push, setPush] = useState<PushResult>("none");
   const ids = useRef<{
     operationId: string;
@@ -195,6 +196,25 @@ export function useSale() {
   ): Promise<LocalSale | null> => {
     if (!draft || !shift || !ctx || phase !== "idle") return null;
     setPhase("saving");
+    setSaveError(false);
+    try {
+      return await saveWith(lines, payments, extraDependencies);
+    } catch (e) {
+      // فشل SQLite/امتلاء: كانت الحالة تبقى «جارٍ الحفظ» بلا مخرج (مراجعة 2026-12-23 م٤)؛ الهويات
+      // في `ids` تبقى فإعادة المحاولة لا تكرّر البيع
+      console.error("sale_save_failed", e);
+      setSaveError(true);
+      setPhase("idle");
+      return null;
+    }
+  };
+
+  const saveWith = async (
+    lines: readonly CartDraftLine[],
+    payments: readonly Omit<SalePaymentInput, "paymentId">[],
+    extraDependencies: readonly string[],
+  ): Promise<LocalSale> => {
+    if (!draft || !shift || !ctx) throw new Error("sale_context_missing");
     ids.current ??= {
       operationId: newId(),
       saleId: newId(),
@@ -257,6 +277,7 @@ export function useSale() {
     totals,
     phase,
     sale,
+    saveError,
     push,
     save,
     pushAfterSave,

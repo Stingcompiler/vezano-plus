@@ -203,6 +203,11 @@ export default function PayCredit() {
             />
           ) : null}
 
+          {sale.saveError ? (
+            <StateView state="server_error" title={tx(T, "لم يُحفظ البيع")}>
+              <AppText variant="secondary">{tx(T, "تعذّر الحفظ. أعد المحاولة.")}</AppText>
+            </StateView>
+          ) : null}
           <Button
             label={`${tx(T, "حفظ البيع الآجل")} · ${formatMinorShort(total.toString())}`}
             financial

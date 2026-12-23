@@ -303,33 +303,40 @@ export function CreditClient() {
                     </div>
                   </>
                 ) : (
-                  <div className="cat-form__actions">
-                    <Button
-                      financial
-                      pos
-                      onClick={() => void commit()}
-                      loading={phase === "saving"}
-                      disabledReason={
-                        !draft?.lines.length
-                          ? "السلة فارغة"
-                          : attempted && overLimit && !reason.trim()
-                            ? "يُطلب سبب"
-                            : undefined
-                      }
-                    >
-                      حفظ البيع الآجل
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        isOwner
-                          ? sale.router.push(`/parties/${party.id}/statement`)
-                          : setStatementDenied(true)
-                      }
-                    >
-                      كشف حساب
-                    </Button>
-                  </div>
+                  <>
+                    {sale.saveError ? (
+                      <Notice kind="error" title="لم يُحفظ البيع">
+                        <p>تعذّر الحفظ. أعد المحاولة.</p>
+                      </Notice>
+                    ) : null}
+                    <div className="cat-form__actions">
+                      <Button
+                        financial
+                        pos
+                        onClick={() => void commit()}
+                        loading={phase === "saving"}
+                        disabledReason={
+                          !draft?.lines.length
+                            ? "السلة فارغة"
+                            : attempted && overLimit && !reason.trim()
+                              ? "يُطلب سبب"
+                              : undefined
+                        }
+                      >
+                        حفظ البيع الآجل
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        onClick={() =>
+                          isOwner
+                            ? sale.router.push(`/parties/${party.id}/statement`)
+                            : setStatementDenied(true)
+                        }
+                      >
+                        كشف حساب
+                      </Button>
+                    </div>
+                  </>
                 )}
               </>
             ) : null}

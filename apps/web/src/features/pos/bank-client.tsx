@@ -215,6 +215,11 @@ export function BankClient() {
                     بلا عميل مسمّى: إن لم يصل التحويل يبقى المبلغ غير محصَّل.
                   </p>
                 )}
+                {sale.saveError ? (
+                  <Notice kind="error" title="لم يُحفظ البيع">
+                    <p>تعذّر الحفظ. أعد المحاولة.</p>
+                  </Notice>
+                ) : null}
                 <div className="cat-form__actions">
                   <Button
                     financial

@@ -244,6 +244,27 @@ describe("M2 — البيع والورديات (0005 §١٩٣)", () => {
     expect(await screen.findByText(tx("POS-05", "رقم الفاتورة"), { exact: false })).toBeTruthy();
   });
 
+  it("POS-05: فشل الحفظ المحلي يُقال ويعيد الزر، والإعادة تحفظ بيعاً واحداً (مراجعة 2026-12-23 م٤)", async () => {
+    await seed();
+    await writeCartDraft(storage, { lines: [LINE] });
+    await renderWith(<Pay />);
+    await fireEvent.press(await screen.findByText(tx("POS-05", "مبلغ مضبوط")));
+    const spy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const tx1 = jest
+      .spyOn(storage, "transaction")
+      .mockRejectedValueOnce(new Error("QuotaExceededError"));
+    const saveButton = () =>
+      screen.getByRole("button", { name: new RegExp(tx("POS-05", "حفظ البيع —")) });
+    await fireEvent.press(saveButton());
+    expect(await screen.findByText(tx("POS-05", "لم يُحفظ البيع"))).toBeTruthy();
+    expect(await readSales(storage)).toHaveLength(0);
+    tx1.mockRestore();
+    await fireEvent.press(saveButton());
+    await waitFor(async () => expect(await readSales(storage)).toHaveLength(1));
+    expect(screen.queryByText(tx("POS-05", "لم يُحفظ البيع"))).toBeNull();
+    spy.mockRestore();
+  });
+
   it("POS-06: الآجل بلا عميل مسمّى يطلب اختيار العميل ولا يحفظ", async () => {
     await seed();
     await writeCartDraft(storage, { lines: [LINE] });

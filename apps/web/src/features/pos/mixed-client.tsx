@@ -375,6 +375,11 @@ export function MixedClient() {
                   النقد وحده يدخل الصندوق. الجزء الآجل يدخل ذمة العميل، والتحويل البنكي يُسجَّل بلا
                   مطابقة تلقائية.
                 </p>
+                {sale.saveError ? (
+                  <Notice kind="error" title="لم يُحفظ البيع">
+                    <p>تعذّر الحفظ. أعد المحاولة.</p>
+                  </Notice>
+                ) : null}
                 <div className="cat-form__actions">
                   <Button
                     financial

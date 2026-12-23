@@ -80,6 +80,9 @@ export function useSale(nextPath: string) {
   const [phase, setPhase] = useState<SavePhase>("idle");
   const [sale, setSale] = useState<LocalSale | null>(null);
   const [push, setPush] = useState<PushResult>("none");
+  // فشل الحفظ المحلي (امتلاء/خطأ IndexedDB): كان الوعد يرفض والحالة تبقى «جارٍ الحفظ» بلا مخرج
+  // (مراجعة 2026-12-23 م٤). الهويات في `ids` تبقى، فإعادة المحاولة لا تكرّر البيع.
+  const [saveError, setSaveError] = useState(false);
   const ids = useRef<{
     operationId: string;
     saleId: string;
@@ -147,6 +150,7 @@ export function useSale(nextPath: string) {
       return null;
     }
     setPhase("saving");
+    setSaveError(false);
     try {
       if (!ids.current)
         ids.current = {
@@ -176,8 +180,11 @@ export function useSale(nextPath: string) {
       });
       setSale(saved);
       return saved;
-    } finally {
-      /* الحالة تُقفل من المُستدعي بعد الرفع */
+    } catch (e) {
+      console.error("sale_save_failed", e);
+      setSaveError(true);
+      setPhase("idle");
+      return null;
     }
   };
 
@@ -218,6 +225,7 @@ export function useSale(nextPath: string) {
     totals,
     phase,
     sale,
+    saveError,
     push,
     overStockOf,
     save,
