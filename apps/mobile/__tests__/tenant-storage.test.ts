@@ -5,7 +5,7 @@ import { BOOTSTRAP_KEY, DEVICE_SETUP_KEY } from "@sting/sync-core";
 import * as SQLite from "expo-sqlite";
 
 import { setSecretsForTests } from "@/lib/secrets";
-import { getStorage, openTenantStorage, setStorageForTests } from "@/lib/storage";
+import { getStorage, openTenantStorage, setStorageForTests, wipeLocalStorage } from "@/lib/storage";
 
 /**
  * مراجعة 2026-11-10 (ع-٤) على الهاتف: ملف SQLite لكل منشأة. كان ملفاً واحداً، والتجهيز لمنشأة
@@ -33,16 +33,33 @@ function memorySecrets(): SecretsPort {
 function fakeFiles() {
   const files = new Map<string, StoragePort>();
   const opened: string[] = [];
+  const live = new Set<object>();
+  const lock = { stuck: false };
   jest.mocked(SQLite.openDatabaseAsync).mockImplementation((name: string) => {
     opened.push(name);
-    return Promise.resolve({ name } as unknown as SQLite.SQLiteDatabase);
+    const db = {
+      name,
+      closeAsync: () => {
+        live.delete(db);
+        return Promise.resolve();
+      },
+    };
+    live.add(db);
+    return Promise.resolve(db as unknown as SQLite.SQLiteDatabase);
+  });
+  // كالنظام: ملف مفتوح أو مفقود لا يُحذف
+  jest.mocked(SQLite.deleteDatabaseAsync).mockImplementation((name: string) => {
+    const open = [...live].some((db) => (db as { name: string }).name === name);
+    if (open || lock.stuck || !files.has(name)) return Promise.reject(new Error("in use"));
+    files.delete(name);
+    return Promise.resolve();
   });
   jest.spyOn(SqliteStorage, "open").mockImplementation(() => {
     const name = opened[opened.length - 1];
     if (!files.has(name)) files.set(name, new MemoryStorage());
     return Promise.resolve(files.get(name) as unknown as SqliteStorage);
   });
-  return { files, opened };
+  return { files, opened, lock };
 }
 
 const putMeta = async (key: string, value: string) =>
@@ -101,4 +118,29 @@ it("المنشأة نفسها من جديد لا تبدّل الملف ولا ت
   await openTenantStorage(A);
   expect(await getStorage()).toBe(first);
   expect(opened).toEqual(["vezano-plus.db"]);
+});
+
+it("المحو عن بُعد يغلق الملف ثم يحذفه، والمنشأة التالية تبدأ بملف فارغ (م١٠)", async () => {
+  const { files } = fakeFiles();
+  await openTenantStorage(A);
+  await putMeta("ledger", "دفتر أ");
+  await wipeLocalStorage();
+  expect(files.size).toBe(0);
+  await openTenantStorage(B);
+  expect(await getMeta("ledger")).toBeNull();
+});
+
+it("حذف فشل: الخطأ يصعد، والملف يبقى لصاحبه فلا تفتحه منشأة أخرى", async () => {
+  const { lock } = fakeFiles();
+  await openTenantStorage(A);
+  await putMeta("ledger", "دفتر أ");
+  lock.stuck = true;
+  await expect(wipeLocalStorage()).rejects.toThrow("in use");
+  await openTenantStorage(B);
+  expect(await getMeta("ledger")).toBeNull();
+  // والمحاولة التالية تنجح
+  lock.stuck = false;
+  await openTenantStorage(A);
+  await wipeLocalStorage();
+  expect(await getMeta("ledger")).toBeNull();
 });
