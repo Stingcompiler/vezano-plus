@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any
 
@@ -13,10 +14,11 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core import home
+from core import home, ratelimit
 from core.auth.tokens import OPERATOR_SESSION_HOURS as _OPERATOR_SESSION_HOURS
 from core.auth.tokens import AuthContext
 from core.models import Tenant
+from core.public_views import client_ip
 from core.tenancy import platform_context, tenant_context
 from stingops import roles, services
 from stingops.followup import annotate_followup
@@ -33,15 +35,34 @@ def _operator(request: Request) -> AuthContext | None:
     return auth
 
 
+log = logging.getLogger(__name__)
+
+# محاولات فاشلة من عنوان واحد قبل الإيقاف المؤقت — أوسع من قفل الحساب (5) لأن العنوان قد يجمع مشغّلين
+LOGIN_IP_FAILURES = 20
+LOGIN_IP_WINDOW_SECONDS = 15 * 60
+
+
+def _login_wait(seconds: int) -> Response:
+    return Response(
+        {"detail": "retry_after", "retry_after_seconds": seconds},
+        status=status.HTTP_429_TOO_MANY_REQUESTS,
+        headers={"Retry-After": str(seconds)},
+    )
+
+
 class OperatorLoginView(APIView):
     """PLT-01: بريد المشغّل وكلمة المرور والرمز الثنائي — لا دخول بنصف تحقّق."""
 
     permission_classes = (AllowAny,)
     authentication_classes = ()
 
-    @extend_schema(request=None, responses={200: None, 400: None, 403: None})
+    @extend_schema(request=None, responses={200: None, 400: None, 403: None, 429: None})
     def post(self, request: Request) -> Response:
         body: dict[str, Any] = request.data if isinstance(request.data, dict) else {}
+        # تخمين من عنوان واحد على حسابات كثيرة: قفل الحساب لا يراه، فحدّ لكل عنوان (ج٤)
+        ip = client_ip(request)
+        if ratelimit.count("operator_login_ip", ip) >= LOGIN_IP_FAILURES:
+            return _login_wait(LOGIN_IP_WINDOW_SECONDS)
         try:
             out = services.login(
                 email=str(body.get("email") or ""),
@@ -50,6 +71,12 @@ class OperatorLoginView(APIView):
                 user_agent=str(request.headers.get("User-Agent", ""))[:300],
             )
         except services.OperatorLoginRejected as e:
+            # «حساب متجر» بيانات صحيحة لا تخمين — لا يُحسب على العنوان
+            if e.code != "tenant_account":
+                ratelimit.hit("operator_login_ip", ip, LOGIN_IP_WINDOW_SECONDS)
+            log.warning("operator login rejected: %s", e.code)
+            if e.retry_after_seconds:
+                return _login_wait(e.retry_after_seconds)
             return Response({"detail": e.code}, status=e.status)
         response = Response(_operator_payload(out))
         _set_operator_cookie(response, out.refresh)
