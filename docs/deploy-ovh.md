@@ -111,6 +111,9 @@ cd vezano-plus && git pull && cd deploy/ovh && docker compose up -d --build
 ## النشر التلقائي بعد الدمج (0005 §١٥٣)
 
 كل دمج في `main` يُنشر وحده **بعد نجاح CI عليه**، عبر `.github/workflows/deploy.yml`:
+
+> «CI» هنا مسار `ci.yml` وحده (الخلفية، الحزم، الجوال، الويب، الحاسوب على المتصفح، بوابة القبول). ترجمة غلاف Tauri على macOS وWindows في `desktop-shell.yml` ولا توقف النشر: كانت جزءاً من `ci.yml`، فغياب جهاز macOS عند GitHub أبقى إصلاحات مدموجة خارج الموقع (مراجعة 2026-12-24 ج٣). إن ظهر النشر «متخطّى» بعد دمج، فمسار `CI` على ذلك الالتزام لم ينجح — أعد تشغيله من صفحة Actions.
+
 1. GitHub Actions يتصل بالخادم بمفتاح `VPS_DEPLOY_KEY`.
 2. هذا المفتاح مقيَّد في `authorized_keys` بأمر واحد: `deploy/ovh/auto-deploy.sh`. لا صدفة له، ولا نقل ملفات، ولا وصول إلى Vezano ERP على الخادم نفسه.
 3. السكربت يقبل التزاماً من `main` وحده، ثم:
