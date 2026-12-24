@@ -22,6 +22,7 @@ import Pay from "@/app/pos/pay";
 import PayCredit from "@/app/pos/pay-credit";
 import CloseShift from "@/app/shifts/close";
 import OpenShift from "@/app/shifts/open";
+import { storeDeviceRegistration } from "@/lib/device-registration";
 import { SHIFT_CONTEXT_META } from "@/lib/pos";
 import { nativeRoute } from "@/lib/routes";
 import { setSecretsForTests } from "@/lib/secrets";
@@ -92,7 +93,10 @@ const ITEM = {
 };
 
 let storage: MemoryStorage;
-async function seed({ shift = true } = {}) {
+async function seed({
+  shift = true,
+  devicePrefix = "A2",
+}: { shift?: boolean; devicePrefix?: string | null } = {}) {
   await storage.transaction(async (t) => {
     await t.putProjection({ key: `${ITEM_PREFIX}i1`, value: ITEM });
     await t.putMeta(
@@ -103,7 +107,7 @@ async function seed({ shift = true } = {}) {
         branchCode: "KRT",
         deviceId: "d1",
         deviceName: "هاتف 1",
-        devicePrefix: "A2",
+        ...(devicePrefix ? { devicePrefix } : {}),
         userId: "u1",
         userName: "سميرة",
         roleName: "كاشير",
@@ -242,6 +246,34 @@ describe("M2 — البيع والورديات (0005 §١٩٣)", () => {
     expect(sale?.change_minor).toBe("0");
     expect((await readCartDraft(storage)).lines).toHaveLength(0);
     expect(await screen.findByText(tx("POS-05", "رقم الفاتورة"), { exact: false })).toBeTruthy();
+  });
+
+  const payCash = async () => {
+    await writeCartDraft(storage, { lines: [LINE] });
+    await renderWith(<Pay />);
+    await fireEvent.press(await screen.findByText(tx("POS-05", "مبلغ مضبوط")));
+    await fireEvent.press(
+      screen.getByRole("button", { name: new RegExp(tx("POS-05", "حفظ البيع —")) }),
+    );
+    await waitFor(async () => expect(await readSales(storage)).toHaveLength(1));
+    return (await readSales(storage))[0]?.invoice_number;
+  };
+
+  it("POS-05: بلا بادئة مسجَّلة الرقم يحمل معرّف الجهاز لا «X» الثابتة، والبيع لا يتوقف (مراجعة 2026-12-24 ج٢)", async () => {
+    // هاتف جُهّز قبل حفظ البادئة ولم يتصل بعد
+    await seed({ devicePrefix: null });
+    expect(await payCash()).toBe("INV-KRT-XD1-26-000001");
+  });
+
+  it("POS-05: بعد التهيئة أو التجديد رقم الفاتورة ببادئة الخادم المحفوظة في ملف المنشأة (ج٢)", async () => {
+    await seed({ devicePrefix: null });
+    await storeDeviceRegistration(storage, {
+      device_id: "d1",
+      prefix: "B7",
+      branch_id: "b1",
+      branch_code: "KRT",
+    });
+    expect(await payCash()).toBe("INV-KRT-B7-26-000001");
   });
 
   it("POS-05: فشل الحفظ المحلي يُقال ويعيد الزر، والإعادة تحفظ بيعاً واحداً (مراجعة 2026-12-23 م٤)", async () => {

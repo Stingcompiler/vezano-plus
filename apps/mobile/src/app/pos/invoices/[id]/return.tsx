@@ -36,6 +36,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { newId } from "@/lib/crypto";
+import { numberingPrefix } from "@/lib/device-registration";
 import { printReceipt, returnDocHtml } from "@/lib/receipt-print";
 import { type ShiftContext, readShiftContext, today } from "@/lib/pos";
 import { useSession } from "@/lib/session";
@@ -222,7 +223,7 @@ export default function Return() {
       history,
       shift,
       branchCode: ctx.branchCode || "BR",
-      devicePrefix: ctx.devicePrefix || "X",
+      devicePrefix: numberingPrefix(ctx),
       deviceId: ctx.deviceId,
       userId: ctx.userId,
       userName: ctx.userName,

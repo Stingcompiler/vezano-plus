@@ -33,6 +33,7 @@ import { View } from "react-native";
 
 import { Composite, M, PRow, Segments, Stack } from "@/components/parties/parts";
 import { newId } from "@/lib/crypto";
+import { numberingPrefix } from "@/lib/device-registration";
 import { parseAmount, today, useShiftContext } from "@/lib/pos";
 import { printReceipt } from "@/lib/receipt-print";
 import { useSession } from "@/lib/session";
@@ -183,7 +184,7 @@ export default function Payment() {
       reason,
       shift,
       branchCode: ctx.branchCode || "BR",
-      devicePrefix: ctx.devicePrefix || "X",
+      devicePrefix: numberingPrefix(ctx),
       deviceId: ctx.deviceId,
       userId: ctx.userId,
       userName: ctx.userName,

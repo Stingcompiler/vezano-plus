@@ -22,6 +22,7 @@ import { ActivityIndicator, Platform, View } from "react-native";
 
 import { goAfterSetup } from "@/lib/after-setup";
 import { runBootstrap, type BootstrapStop } from "@/lib/bootstrap";
+import { type RegisteredDevice, storeDeviceRegistration } from "@/lib/device-registration";
 import { SECRET_KEYS, secrets } from "@/lib/secrets";
 import { type DeviceRegistration, useSession } from "@/lib/session";
 import { getStorage } from "@/lib/storage";
@@ -52,7 +53,7 @@ export default function SetupDevice() {
   const running = useRef(false);
 
   const ensureDevice = useCallback(async (): Promise<
-    DeviceRegistration & { branch_id: string }
+    DeviceRegistration & RegisteredDevice & { branch_id: string }
   > => {
     // اعتماد التسجيل في المخزن الآمن (لا في قاعدة البيانات كالويب): تجديد الجهاز نفسه لا جهاز جديد
     const raw = await secrets().get(REGISTRATION);
@@ -88,6 +89,8 @@ export default function SetupDevice() {
         if (cancelled) return;
         await adoptDevice(reg);
         const storage = await getStorage();
+        // البادئة ورمز الفرع إلى ملف المنشأة: منهما رقم الفاتورة (ج٢). يُكتب عند التسجيل والتجديد معاً
+        await storeDeviceRegistration(storage, reg);
         const result = await runBootstrap({
           api,
           storage,

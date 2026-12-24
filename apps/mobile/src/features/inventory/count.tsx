@@ -32,6 +32,7 @@ import { View } from "react-native";
 import { Stepper } from "@/components/inventory/stepper";
 import { matchBarcode, useBarcodeScan } from "@/components/inventory/scan";
 import { newId } from "@/lib/crypto";
+import { numberingPrefix } from "@/lib/device-registration";
 import { useSession } from "@/lib/session";
 import { getStorage } from "@/lib/storage";
 
@@ -194,7 +195,7 @@ export function CountScreen() {
     const storage = await getStorage();
     const out = await closeCountSession(storage, {
       branchCode: ctx.branchCode || "BR",
-      devicePrefix: ctx.devicePrefix || "X",
+      devicePrefix: numberingPrefix(ctx),
       deviceId: ctx.deviceId,
       userId: ctx.userId,
       totalItems: rows.length,

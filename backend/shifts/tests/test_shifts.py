@@ -216,6 +216,8 @@ def test_current_endpoint_uses_device_branch_and_isolation(ctx: dict[str, Any]) 
     r = c.get("/api/shifts/current", **h)  # type: ignore[arg-type]
     assert r.status_code == 200 and r.json()["current"]["id"] == sid
     assert r.json()["branch_id"] == str(ctx["branch"].id)
+    # بادئة الجهاز تدخل رقم الفاتورة: الهاتف يأخذها من هنا إن لم يحفظها عند التهيئة (ج٢)
+    assert r.json()["device_prefix"] == ctx["device"].prefix != ""
     r = c.get(f"/api/shifts/{sid}", **h)  # type: ignore[arg-type]
     assert r.status_code == 200 and r.json()["user_name"] == "سالم"
     assert c.get("/api/shifts/current").status_code == 401

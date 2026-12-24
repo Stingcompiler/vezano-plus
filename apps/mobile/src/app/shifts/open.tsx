@@ -82,6 +82,7 @@ export default function OpenShift() {
           discount_caps?: DiscountCaps;
           permissions?: RoleRules;
           branch_code?: string;
+          device_prefix?: string;
           previous: Previous | null;
         };
         const fresh: ShiftContext = {
@@ -98,7 +99,8 @@ export default function OpenShift() {
           discountCaps: d.discount_caps,
           permissions: d.permissions,
           branchCode: d.branch_code || stored?.branchCode,
-          devicePrefix: stored?.devicePrefix,
+          // هاتف جُهّز قبل حفظ البادئة يأخذها من هنا عند أول اتصال (ج٢)
+          devicePrefix: d.device_prefix || stored?.devicePrefix,
         };
         await storeShiftContext(storage, fresh);
         setCtx(fresh);

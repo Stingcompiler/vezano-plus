@@ -18709,6 +18709,7 @@ export interface components {
                 witness_name: string;
             } | null;
             device_name: string;
+            device_prefix: string;
             discount_caps: {
                 daily_minor: string;
                 forbidden: boolean;
@@ -29548,6 +29549,13 @@ export interface operations {
             };
             /** @description No response body */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No response body */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
