@@ -154,7 +154,12 @@ export function UnitsClient({ itemId }: { itemId: string }) {
         applyErrors(error);
         return;
       }
-      if (response.ok && data) {
+      if (!response.ok) {
+        // وحدة جديدة بمعاملها للمالك ومدير الفرع وأمين المخزن كتغيير المعامل (ج٥): الرفض يُقال
+        setErrors([{ key: "factor_milli", field: "", msg: "لم يُنفَّذ", why: "", fix: "" }]);
+        return;
+      }
+      if (data) {
         const c = data as unknown as Card;
         setCard(c);
         void keepLocalItem(c); // 0005 §٢٨٠: باركود الوحدة إلى نسخة الجهاز

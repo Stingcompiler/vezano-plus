@@ -98,6 +98,14 @@ def _make_manager() -> None:
             a.save(update_fields=["role"])
 
 
+def _make_cashier() -> None:
+    """عكس `_make_manager`: يعيد من رُفع إلى دور الكاشير ليُختبر الرفض بعد تجهيز البيانات."""
+    with platform_context():
+        for a in UserBranchAccess.unscoped.filter(role__code="manager"):
+            a.role = Role.unscoped.get(tenant_id=a.tenant_id, code="cashier")
+            a.save(update_fields=["role"])
+
+
 def test_units_list_carries_decimal_places() -> None:
     """§٦.٢: منازل الوحدة تحكم الإدخال والعرض — الكيلو 3 والحبة 0."""
     units = Api().units()
@@ -244,6 +252,10 @@ def test_patch_item_and_base_unit_lock() -> None:
     assert r.json()["sale_price_minor"] == price
     r = api.patch(f"/api/catalog/items/{sugar['id']}", {"sale_price_minor": "12000"})
     assert r.status_code == 403 and r.json()["detail"] == "price_owner_only"
+    # «-0» صفر بصيغة لا يراها `isdigit`: كانت تتخطى فحص المالك فيصير السعر مفتوحاً (ج٥)
+    r = api.patch(f"/api/catalog/items/{sugar['id']}", {"sale_price_minor": "-0"})
+    assert r.status_code == 403 and r.json()["detail"] == "price_owner_only"
+    assert api.get(f"/api/catalog/items/{sugar['id']}").json()["sale_price_minor"] == price
     # باركود صنف آخر مرفوض باسم صاحبه
     r = api.patch(f"/api/catalog/items/{sugar['id']}", {"barcode": "6291000000338"})
     assert _codes(r) == {("barcode", "barcode_taken")}
@@ -268,11 +280,18 @@ def test_units_add_and_factor_change_keeps_past(monkeypatch: pytest.MonkeyPatch)
     api = Api()
     units = api.units()
     tea = api.item("شاي أسود 250غ")
+    # وحدة جديدة بمعاملها ليست للكاشير، كتغيير معامل قائم (م١٤؛ ج٥)
+    carton_body = {
+        "unit_id": units["carton"]["id"],
+        "factor_milli": "24000",
+        "barcode": "6291000000159",
+    }
+    r = api.post(f"/api/catalog/items/{tea['id']}/units", carton_body)
+    assert (r.status_code, r.json()["detail"]) == (403, "permission_denied")
+    assert api.get(f"/api/catalog/items/{tea['id']}").json()["units"] == []
+    _make_manager()
     # إضافة وحدة بباركودها
-    r = api.post(
-        f"/api/catalog/items/{tea['id']}/units",
-        {"unit_id": units["carton"]["id"], "factor_milli": "24000", "barcode": "6291000000159"},
-    )
+    r = api.post(f"/api/catalog/items/{tea['id']}/units", carton_body)
     assert r.status_code == 201, r.json()
     carton = r.json()["units"][0]
     assert carton["name"] == "كرتونة" and carton["barcode"] == "6291000000159"
@@ -300,6 +319,7 @@ def test_units_add_and_factor_change_keeps_past(monkeypatch: pytest.MonkeyPatch)
     # تغيير معامل له ماضٍ: 300 سطر بالمعامل القديم تبقى بمعاملها
     services.FACTOR_USAGE_PROVIDERS.append(lambda _iu: 300)
     path = f"/api/catalog/items/{tea['id']}/units/{carton['id']}"
+    _make_cashier()
     r = api.patch(path, {"factor_milli": "48000"})
     assert (r.status_code, r.json()["detail"]) == (403, "permission_denied")
     _make_manager()
