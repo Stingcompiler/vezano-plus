@@ -26,6 +26,7 @@ import { Share, View } from "react-native";
 
 import { DayLabel, Fact, N, Row, Strong } from "@/components/ops/ui";
 import { newId } from "@/lib/crypto";
+import { numberingPrefix } from "@/lib/device-registration";
 import { supportLine } from "@/lib/ago";
 import { useShiftContext } from "@/lib/pos";
 import { useSession } from "@/lib/session";
@@ -179,7 +180,7 @@ export function OperationScreen({ operationId }: { operationId: string }) {
           op.operationId,
           {
             branchCode: ctx?.branchCode || "BR",
-            devicePrefix: ctx?.devicePrefix || "X",
+            devicePrefix: numberingPrefix(ctx ?? {}),
             yearTwoDigits: new Date().toISOString().slice(2, 4),
           },
           SALE_PREFIX,

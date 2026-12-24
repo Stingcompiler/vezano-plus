@@ -140,7 +140,12 @@ export default function UnitsScreen() {
         setErrors(describeServerErrors(error));
         return;
       }
-      if (response.ok && data) {
+      if (!response.ok) {
+        // وحدة جديدة بمعاملها ليست للكاشير كتغيير المعامل (ج٥): رفض الدور يُقال
+        setErrors([{ key: "factor_milli", field: "", msg: tx(T, "لم يُنفَّذ"), why: [], fix: "" }]);
+        return;
+      }
+      if (data) {
         const next = data as unknown as Card;
         setCard(next);
         void keepLocalItem(next); // مراجعة 2026-11-19: باركود الوحدة إلى نسخة الهاتف

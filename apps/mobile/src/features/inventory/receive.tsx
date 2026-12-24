@@ -28,6 +28,7 @@ import { View } from "react-native";
 import { ItemPicker } from "@/components/inventory/item-picker";
 import { matchBarcode, useBarcodeScan } from "@/components/inventory/scan";
 import { newId } from "@/lib/crypto";
+import { numberingPrefix } from "@/lib/device-registration";
 import { parseAmount, today } from "@/lib/pos";
 import { useSession } from "@/lib/session";
 import { getStorage } from "@/lib/storage";
@@ -269,7 +270,7 @@ export function ReceiveScreen() {
       receiptId: ids.current.receiptId,
       branchId: ctx.branchId,
       branchCode: ctx.branchCode || "BR",
-      devicePrefix: ctx.devicePrefix || "X",
+      devicePrefix: numberingPrefix(ctx),
       deviceId: ctx.deviceId,
       userId: ctx.userId,
       userName: ctx.userName,

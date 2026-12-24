@@ -10,11 +10,12 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from django.contrib.auth.hashers import check_password, make_password
+from django.db import transaction
 from django.db.models import F, Max
 from django.utils import timezone
 
 from core.auth import totp
-from core.auth.accounts import normalize_identifier
+from core.auth.accounts import LOCK_POLICY, normalize_identifier
 from core.auth.tokens import issue_session_tokens
 from core.models import (
     Account,
@@ -42,9 +43,10 @@ ACCESS_RULE = (
 
 
 class OperatorLoginRejected(Exception):
-    def __init__(self, code: str, status: int = 400) -> None:
+    def __init__(self, code: str, status: int = 400, retry_after_seconds: int = 0) -> None:
         super().__init__(code)
         self.code, self.status = code, status
+        self.retry_after_seconds = retry_after_seconds
 
 
 @dataclass(frozen=True)
@@ -79,30 +81,70 @@ def ensure_operator(user: User) -> OperatorProfile:
 
 def login(*, email: str, password: str, otp: str = "", user_agent: str = "") -> OperatorLogin:
     """بريد ومرور — التحقّق الثنائي أُلغي نهائياً بأمر المالك (2026-09-22؛ 0005 §١٠٨)؛ حساب مالك
-    متجر لا يترقّى. `otp` يُقبل ويُهمل للتوافق."""
+    متجر لا يترقّى. `otp` يُقبل ويُهمل للتوافق.
+
+    قفل الحساب نفسه الذي يحرس دخول المتاجر (`LOCK_POLICY`): كان هذا الباب بلا عدّاد، فيُخمَّن عليه
+    بلا حدّ، وردّه «حساب متجر» يؤكد كلمة مرور مالك من وراء قفل دخوله (مراجعة 2026-12-24 ج٤).
+    الرفض يُرفع خارج المعاملة ليبقى العدّاد محفوظاً."""
+    del otp  # لا تحقّق ثنائي
     try:
         identifier, _ = normalize_identifier(email)
     except ValueError:
         raise OperatorLoginRejected("invalid_credentials") from None
-    with platform_context():
-        account = Account.unscoped.filter(identifier=identifier, is_active=True).first()
-        if account is None or not check_password(password, account.password):
+    now = timezone.now()
+    failure: OperatorLoginRejected | None = None
+    opened: tuple[User, OperatorProfile, Any, Any] | None = None
+    with platform_context(), transaction.atomic():
+        account = (
+            Account.unscoped.select_for_update()
+            .filter(identifier=identifier, is_active=True)
+            .first()
+        )
+        if account is None:
             check_password(password, make_password("x"))
-            raise OperatorLoginRejected("invalid_credentials")
-        operator = User.unscoped.filter(
-            account=account, is_platform_staff=True, tenant__isnull=True, is_active=True
-        ).first()
-        if operator is None:
-            if User.unscoped.filter(account=account, tenant__isnull=False, is_active=True).exists():
-                # بيانات صحيحة كمالك متجر — مساحة المشغّل حساب من نوع آخر تماماً
-                raise OperatorLoginRejected("tenant_account", 403)
-            raise OperatorLoginRejected("invalid_credentials")
-        prof = ensure_operator(operator)
-        del otp  # لا تحقّق ثنائي
-        session, refresh = issue_session_tokens(operator, user_agent=user_agent)
-        prof.last_login_at = timezone.now()
-        prof.save(update_fields=["last_login_at"])
-        OperatorAccessLog.objects.create(operator=operator, action="login", detail=user_agent[:300])
+            failure = OperatorLoginRejected("invalid_credentials")
+        elif account.locked_until and account.locked_until > now:
+            wait = int((account.locked_until - now).total_seconds()) + 1
+            failure = OperatorLoginRejected("retry_after", 429, wait)
+        elif not check_password(password, account.password):
+            account.failed_logins += 1
+            delay = LOCK_POLICY.delay_for(account.failed_logins)
+            account.locked_until = now + timedelta(seconds=delay) if delay else None
+            account.save(update_fields=["failed_logins", "locked_until"])
+            failure = (
+                OperatorLoginRejected("retry_after", 429, delay)
+                if delay
+                else OperatorLoginRejected("invalid_credentials")
+            )
+        else:
+            if account.failed_logins or account.locked_until:
+                account.failed_logins = 0
+                account.locked_until = None
+                account.save(update_fields=["failed_logins", "locked_until"])
+            operator = User.unscoped.filter(
+                account=account, is_platform_staff=True, tenant__isnull=True, is_active=True
+            ).first()
+            if operator is None:
+                if User.unscoped.filter(
+                    account=account, tenant__isnull=False, is_active=True
+                ).exists():
+                    # بيانات صحيحة كمالك متجر — مساحة المشغّل حساب من نوع آخر تماماً
+                    failure = OperatorLoginRejected("tenant_account", 403)
+                else:
+                    failure = OperatorLoginRejected("invalid_credentials")
+            else:
+                prof = ensure_operator(operator)
+                session, refresh = issue_session_tokens(operator, user_agent=user_agent)
+                prof.last_login_at = now
+                prof.save(update_fields=["last_login_at"])
+                OperatorAccessLog.objects.create(
+                    operator=operator, action="login", detail=user_agent[:300]
+                )
+                opened = (operator, prof, session, refresh)
+    if failure is not None:
+        raise failure
+    assert opened is not None
+    operator, prof, session, refresh = opened
     return OperatorLogin(
         access=str(refresh.access_token),
         refresh=str(refresh),

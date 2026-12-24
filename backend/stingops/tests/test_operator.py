@@ -879,3 +879,109 @@ def test_similar_owner_names_are_shown_to_the_operator(ctx: dict[str, Any]) -> N
         twin_tenant = Tenant.unscoped.get(name="محل التوأم")
     d2 = c.get(f"/api/platform/tenants/{twin_tenant.id}", headers=oh).json()["tenant"]
     assert [s["tenant_id"] for s in d2["similar_owners"]] == [str(ctx["tenant"].id)]
+
+
+@pytest.fixture
+def _fresh_limits() -> Any:
+    from django.core.cache import cache
+
+    cache.clear()
+    yield
+    cache.clear()
+
+
+def _operator_account(email: str, password: str) -> Any:
+    acc = create_account(email, password, "مشغّل")
+    with platform_context():
+        op = User.unscoped.create(
+            tenant=None,
+            username=email.split("@")[0],
+            display_name="مشغّل — اختبار",
+            is_platform_staff=True,
+            account=acc,
+        )
+        ensure_operator(op)
+    return acc
+
+
+def test_operator_login_locks_after_failures(_fresh_limits: Any) -> None:
+    """مراجعة 2026-12-24 (ج٤): باب المشغّل كان بلا عدّاد. الآن قفل الحساب نفسه الذي يحرس دخول
+    المتاجر: خمس محاولات فاشلة ثم انتظار معلن، وكلمة المرور الصحيحة لا تفتح أثناءه."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from core.models import Account
+
+    c = Client()
+    acc = _operator_account("ops.lock@sting.internal", "very-secret-ops")
+    login = "/api/platform/login"
+    wrong = {"email": "ops.lock@sting.internal", "password": "guess"}
+    right = {"email": "ops.lock@sting.internal", "password": "very-secret-ops"}
+    for _ in range(4):
+        r = _post(c, {}, login, wrong)
+        assert (r.status_code, r.json()["detail"]) == (400, "invalid_credentials")
+    r = _post(c, {}, login, wrong)
+    assert (r.status_code, r.json()["detail"]) == (429, "retry_after")
+    assert r.json()["retry_after_seconds"] == 30 and r.headers["Retry-After"] == "30"
+    r = _post(c, {}, login, right)
+    assert (r.status_code, r.json()["detail"]) == (429, "retry_after")
+    with platform_context():
+        Account.unscoped.filter(id=acc.id).update(
+            locked_until=timezone.now() - timedelta(seconds=1)
+        )
+    r = _post(c, {}, login, right)
+    assert r.status_code == 200, r.json()
+    with platform_context():
+        fresh = Account.unscoped.get(id=acc.id)
+    assert fresh.failed_logins == 0 and fresh.locked_until is None
+
+
+def test_operator_login_does_not_confirm_a_store_password_past_its_lock(
+    ctx: dict[str, Any],  # noqa: F811
+    _fresh_limits: Any,
+) -> None:
+    """ردّ «حساب متجر» يؤكد كلمة مرور مالك. التخمين من هذا الباب يُحسب على قفل الحساب نفسه، فلا
+    يصل إليه أحد من وراء قفل دخول المتاجر (ج٤)."""
+    from core.models import Account
+
+    c = Client()
+    owner_account = create_account("owner.lock@example.com", "owner-pass-1", "مالك")
+    with platform_context():
+        owner = User.unscoped.get(id=ctx["users"]["owner"].id)
+        owner.account = owner_account
+        owner.save(update_fields=["account"])
+    login = "/api/platform/login"
+    for _ in range(5):
+        _post(c, {}, login, {"email": "owner.lock@example.com", "password": "guess"})
+    with platform_context():
+        locked = Account.unscoped.get(id=owner_account.id)
+    assert locked.failed_logins == 5 and locked.locked_until is not None
+    r = _post(c, {}, login, {"email": "owner.lock@example.com", "password": "owner-pass-1"})
+    assert (r.status_code, r.json()["detail"]) == (429, "retry_after")
+    # والقفل واحد: دخول المتاجر يراه أيضاً
+    r = _post(
+        c,
+        {},
+        "/api/auth/account/login",
+        {"identifier": "owner.lock@example.com", "password": "owner-pass-1"},
+    )
+    assert r.status_code == 429
+
+
+def test_operator_login_is_limited_per_address(
+    monkeypatch: pytest.MonkeyPatch, _fresh_limits: Any
+) -> None:
+    """تخمين من عنوان واحد على حسابات كثيرة لا يراه قفل الحساب — حدّ لكل عنوان (ج٤)."""
+    from stingops import views
+
+    monkeypatch.setattr(views, "LOGIN_IP_FAILURES", 3)
+    c = Client()
+    _operator_account("ops.ip@sting.internal", "very-secret-ops")
+    login = "/api/platform/login"
+    for n in range(3):
+        r = _post(c, {}, login, {"email": f"nobody{n}@sting.internal", "password": "guess"})
+        assert r.status_code == 400
+    r = _post(c, {}, login, {"email": "ops.ip@sting.internal", "password": "very-secret-ops"})
+    assert (r.status_code, r.json()["detail"]) == (429, "retry_after")
+    assert r.json()["retry_after_seconds"] == views.LOGIN_IP_WINDOW_SECONDS

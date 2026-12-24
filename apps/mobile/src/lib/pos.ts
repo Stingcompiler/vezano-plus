@@ -24,6 +24,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 
 import { newId } from "@/lib/crypto";
+import { DEVICE_META, numberingPrefix, type StoredDevice } from "@/lib/device-registration";
 import { useSession } from "@/lib/session";
 import { getStorage } from "@/lib/storage";
 
@@ -32,7 +33,6 @@ import { getStorage } from "@/lib/storage";
  * في meta `shift.context`، ليعمل الفتح والبيع بلا اتصال. نظير `features/shifts/context.ts` في الويب.
  */
 export const SHIFT_CONTEXT_META = "shift.context";
-const DEVICE_META = "device.registration";
 
 export interface ShiftContext {
   readonly branchId: string;
@@ -61,14 +61,7 @@ export async function readShiftContext(
     await t.getMeta(DEVICE_META),
   ]);
   const cached = ctxRaw ? (JSON.parse(ctxRaw) as Partial<ShiftContext>) : {};
-  const dev = devRaw
-    ? (JSON.parse(devRaw) as {
-        deviceId?: string;
-        branchId?: string;
-        prefix?: string;
-        branchCode?: string;
-      })
-    : {};
+  const dev: StoredDevice = devRaw ? (JSON.parse(devRaw) as StoredDevice) : {};
   const deviceId = who.deviceId ?? dev.deviceId ?? cached.deviceId ?? "";
   const branchId = dev.branchId ?? cached.branchId ?? "";
   if (!deviceId && !branchId && !cached.branchName) return null;
@@ -232,7 +225,7 @@ export function useSale() {
       payments: payments.map((p, i) => ({ ...p, paymentId: id.payments[i] ?? newId() })),
       shift,
       branchCode: ctx.branchCode || "BR",
-      devicePrefix: ctx.devicePrefix || "X",
+      devicePrefix: numberingPrefix(ctx),
       deviceId: ctx.deviceId,
       userId: ctx.userId,
       userName: ctx.userName,

@@ -26585,6 +26585,9 @@
      "device_name": {
       "type": "string"
      },
+     "device_prefix": {
+      "type": "string"
+     },
      "discount_caps": {
       "additionalProperties": false,
       "properties": {
@@ -27010,6 +27013,7 @@
      "branch_name",
      "branch_code",
      "device_name",
+     "device_prefix",
      "user_name",
      "role_name",
      "can_withdraw",

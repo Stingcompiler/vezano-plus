@@ -387,8 +387,14 @@ class ItemDetailView(APIView):
                     )
             # كل طريق لكتابة السعر بصلاحية مسار السعر نفسه (مراجعة 2026-11-05 بند ٧). النموذج يرسل
             # السعر مع كل حفظ، فالممنوع تغييره لا إرساله كما هو
-            price = d.get("sale_price_minor") or ""
-            changes_price = price.isdigit() and int(price) != item.sale_price_minor
+            # يُقارَن الرقم بعد تحويله: «-0» ليست `isdigit` فكانت تتخطى هذا الفحص ثم يقبلها التحقق
+            # صفراً، فيصير الصنف بسعر مفتوح يكتبه الكاشير عند البيع (مراجعة 2026-12-24 ج٥). ما لا
+            # يُقرأ رقماً لا يغيّر شيئاً هنا ويرفضه التحقق بعدها.
+            try:
+                new_price = int(str(d.get("sale_price_minor") or ""))
+            except ValueError:
+                new_price = None
+            changes_price = new_price is not None and new_price != item.sale_price_minor
             if changes_price and isinstance(auth := request.auth, AuthContext):
                 v = home.viewer_for(auth.user, auth.device)
                 if not (v.is_owner or v.role_code in prices.PRICE_ROLES):
@@ -464,6 +470,9 @@ class ItemUnitsView(APIView):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         with tenant_context(tid):
+            # وحدة جديدة بمعاملها تغيّر بيع الصنف ومخزونه كتغيير معامل قائم (م١٤؛ ج٥)
+            if (refused := _refuse_catalog_edit(request)) is not None:
+                return refused
             item = Item.objects.filter(id=item_id).select_related("base_unit").first()
             if item is None:
                 return Response({"detail": "item_not_found"}, status=status.HTTP_404_NOT_FOUND)
