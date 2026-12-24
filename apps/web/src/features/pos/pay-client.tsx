@@ -223,32 +223,30 @@ export function PayClient() {
       setPhase("idle");
       return;
     }
-    try {
-      setSale(saved);
-      // «واعتماده سعراً للصنف» — للمالك: سطر سعر في بطاقة الصنف (CAT-04) بعد الحفظ وعند الاتصال
-      if (online) {
-        for (const l of effectiveLines) {
-          if (l.manual_price && priceMode[l.id] === "item" && ctx.roleName === "مالك") {
-            try {
-              await api().POST("/api/catalog/items/{item_id}/price", {
-                params: { path: { item_id: l.item_id } },
-                body: { price_minor: l.unit_price_minor, confirm_below_cost: false },
-              });
-            } catch {
-              /* يبقى السعر لهذه العملية؛ البطاقة تُسعَّر لاحقاً */
-            }
-          }
-        }
-        // الرفع خطوة لاحقة لا شرط للنجاح (§٣.٢ بند 6)
+    // البيع محفوظ على الجهاز: الشاشة تقوله فوراً. كانت تنتظر الخادم قبل أن تغادر «جارٍ الحفظ»، فعلى
+    // شبكة متصلة بلا إنترنت يدور الزر والسلة قد أُفرغت، فيعيد الكاشير التحميل ويُدخل البيع مرة ثانية
+    // (مراجعة 2026-12-24 ج٨). ما بعد الحفظ خطوات لاحقة لا شرط للنجاح (§٣.٢ بند 6).
+    setSale(saved);
+    setPhase("saved");
+    if (!online) return;
+    // «واعتماده سعراً للصنف» — للمالك: سطر سعر في بطاقة الصنف (CAT-04) بعد الحفظ وعند الاتصال
+    for (const l of effectiveLines) {
+      if (l.manual_price && priceMode[l.id] === "item" && ctx.roleName === "مالك") {
         try {
-          const out = await pushPending();
-          setSynced(out.kind === "applied" || out.kind === "idle");
+          await api().POST("/api/catalog/items/{item_id}/price", {
+            params: { path: { item_id: l.item_id } },
+            body: { price_minor: l.unit_price_minor, confirm_below_cost: false },
+          });
         } catch {
-          setSynced(false);
+          /* يبقى السعر لهذه العملية؛ البطاقة تُسعَّر لاحقاً */
         }
       }
-    } finally {
-      setPhase("saved");
+    }
+    try {
+      const out = await pushPending();
+      setSynced(out.kind === "applied" || out.kind === "idle");
+    } catch {
+      setSynced(false);
     }
   };
 

@@ -17,8 +17,12 @@ export const PUBLIC_PATHS: readonly string[] = [
 export interface ApiClientOptions {
   readonly baseUrl: string;
   readonly getAccessToken: () => string | null;
-  /** يستأنف الجلسة ويعيد رمز وصول جديداً، أو `null` إن تعذّر. */
-  readonly resume?: (() => Promise<{ access: string } | null>) | undefined;
+  /**
+   * يستأنف الجلسة ويعيد رمز وصول جديداً. `null` = الخادم رفض الاستئناف، فالجلسة انتهت.
+   * `"unreachable"` = لم يُعرف (الشبكة سقطت أو الخادم تعثّر): الجلسة تبقى والطلب يفشل وحده — كان
+   * انقطاع لحظة أثناء التجديد يُخرج الكاشير ويطلب كلمة المرور واتصالاً (مراجعة 2026-12-24 ج٦).
+   */
+  readonly resume?: (() => Promise<{ access: string } | "unreachable" | null>) | undefined;
   readonly onUnauthorized?: ((path: string) => void) | undefined;
   /** للاختبار وللمنصّات التي تحقن fetch خاصاً. */
   readonly fetch?: typeof fetch | undefined;
@@ -67,6 +71,7 @@ export function createApiClient(opts: ApiClientOptions): ContractsClient {
         return undefined;
       }
       const fresh = original && opts.resume ? await opts.resume() : null;
+      if (fresh === "unreachable") return undefined;
       if (fresh && original) {
         const headers = new Headers(original.headers);
         headers.set("Authorization", `Bearer ${fresh.access}`);

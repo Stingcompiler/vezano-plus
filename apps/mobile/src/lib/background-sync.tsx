@@ -31,7 +31,7 @@ export async function onPushHalt(
  * جهاز نشطة وحدها. يحترم الوقوف بعد ثلاث أعطال خادم (الاستئناف بعده يدوي كما يعلن SYS-01).
  */
 export function BackgroundSync() {
-  const { state, api, forgetDevice } = useSession();
+  const { state, api, forgetDevice, reconnect } = useSession();
   const live = state.status === "active" && Boolean(state.deviceId) && state.setupDone;
   const busy = useRef(false);
 
@@ -41,6 +41,8 @@ export function BackgroundSync() {
       if (busy.current || AppState.currentState !== "active") return;
       busy.current = true;
       try {
+        // جلسة فُتحت بالرمز بلا شبكة: بلا رمز وصول لا يُرفع شيء — تستعيده هنا عند أول اتصال (ج٧)
+        if (!(await reconnect())) return;
         const storage = await getStorage();
         const deps = {
           api,
@@ -49,7 +51,7 @@ export function BackgroundSync() {
           onHalt: (failure: Parameters<typeof onPushHalt>[0]) =>
             onPushHalt(failure, { wipe: wipeLocalStorage, forgetDevice }),
         };
-        if ((await countPending(storage)) > 0) await pushPending(deps);
+        if ((await countPending(storage)) > 0) await pushPending(deps, 10, { waitMs: 0 });
         // السحب أولاً: هو الذي يقول إن أرصدة الخادم تغيّرت من جهاز آخر فتُجلب الآن لا بعد عشر دقائق
         // (docs/device-data-sync.md §٢)
         await pullPending(deps);
@@ -74,7 +76,7 @@ export function BackgroundSync() {
       sub.remove();
       clearInterval(timer);
     };
-  }, [live, api, forgetDevice]);
+  }, [live, api, forgetDevice, reconnect]);
 
   return null;
 }
