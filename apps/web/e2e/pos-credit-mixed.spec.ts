@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { expectFrame } from "./frame-match";
 import { fromFrame } from "./frame-provenance";
 import { navTo } from "./nav";
-import { openSeedPage } from "./seed-page";
+import { holdLocalWrites, openSeedPage } from "./seed-page";
 
 /**
  * T1.17 — POS-06 (5) + POS-07 (7). الآجل بالرصيد المركّب «خادمي X + معلّق هذا الجهاز Y = Z» (ACC-02)
@@ -537,10 +537,12 @@ test.describe("POS-07", () => {
 
   test("saving: قيد واحد ذرّي — الأجزاء الثلاثة تُحفظ معاً أو لا تُحفظ", async ({ page }, info) => {
     await seed(page);
-    await pushRoute(page, [], { delayMs: 8000 });
+    await pushRoute(page, []);
     await login(page, "/pos/pay/mixed");
     await page.getByLabel("نقداً").fill("40");
     await page.getByLabel("آجل").fill("60");
+    // «جارٍ الحفظ» عمرها الحفظ المحلي لا ردّ الخادم (ج٨)، فيُبطَّأ هو
+    await page.evaluate(holdLocalWrites, 5000);
     await page.getByRole("button", { name: /حفظ البيع/ }).click();
     await expect(page.getByRole("button", { name: /حفظ البيع/ })).toHaveAttribute(
       "aria-disabled",

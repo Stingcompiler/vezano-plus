@@ -169,6 +169,11 @@ interface SessionApi {
   readonly lock: () => void;
   /** بعد PIN صحيح لمستخدم: يعيد الجلسة (أو يدوّر رمز الجهاز بعد إغلاق التطبيق) */
   readonly unlock: (userId: string) => Promise<Unlock>;
+  /**
+   * جلسة فُتحت بالرمز بلا شبكة تعمل محلياً بلا رمز وصول. عند عودة الاتصال تستعيد رمزها هنا؛ `true`
+   * إن صار للجلسة رمز وصول. كانت تبقى بلا رمز حتى يُعاد تشغيل التطبيق فلا يُرفع شيء (ج٧).
+   */
+  readonly reconnect: () => Promise<boolean>;
 }
 
 const SessionContext = createContext<SessionApi | null>(null);
@@ -207,8 +212,7 @@ export function SessionProvider({
     [doFetch],
   );
 
-  /** يدوّر رمز الجهاز المحفوظ: رمز جديد يُحفظ، والمرفوض (مسحوب/مُعاد) يُمحى. */
-  const rotateDevice = useCallback(async (): Promise<DeviceRefreshed | "rejected" | null> => {
+  const rotateOnce = useCallback(async (): Promise<DeviceRefreshed | "rejected" | null> => {
     const [token, deviceId] = await Promise.all([
       secrets().get(SECRET_KEYS.deviceRefresh),
       secrets().get(SECRET_KEYS.deviceId),
@@ -226,6 +230,22 @@ export function SessionProvider({
     await secrets().set(SECRET_KEYS.deviceRefresh, r.data.refresh_token);
     return r.data;
   }, [post]);
+
+  /**
+   * يدوّر رمز الجهاز المحفوظ: رمز جديد يُحفظ، والمرفوض (مسحوب/مُعاد) يُمحى. `null` = الخادم لم يُجب
+   * بنعم ولا برفض؛ وسقوط الشبكة يُرمى.
+   *
+   * طلب واحد مهما تعدّد الطالبون: الرمز يُستعمل مرة، وإعادته عند الخادم كشفُ سرقة يُلغي الجلسة كلها.
+   * كان طلبان يتلقيان 401 معاً يدوّران الرمز نفسه مرتين، فيُطرد الكاشير (مراجعة 2026-12-24 ج٦) —
+   * كما يفعل الويب في `resumeSession`.
+   */
+  const rotating = useRef<Promise<DeviceRefreshed | "rejected" | null> | null>(null);
+  const rotateDevice = useCallback((): Promise<DeviceRefreshed | "rejected" | null> => {
+    rotating.current ??= rotateOnce().finally(() => {
+      rotating.current = null;
+    });
+    return rotating.current;
+  }, [rotateOnce]);
 
   const fromDevice = useCallback(
     (d: DeviceRefreshed): SessionState => ({
@@ -250,10 +270,13 @@ export function SessionProvider({
         fetch: fetchImpl,
         resume: async () => {
           // جلسة جهاز: تدوير رمزه الطويل؛ وإلا تجديد جلسة المستخدم كالويب
+          // الرفض الصريح (401) وحده ينهي الجلسة؛ شبكة سقطت أو خادم تعثّر = لم يُعرف، فتبقى (ج٦)
           if (ref.current.deviceId) {
             const d = await rotateDevice().catch(() => null);
-            if (!d || d === "rejected") return null;
-            set(fromDevice(d));
+            if (d === "rejected") return null;
+            if (!d) return "unreachable";
+            // طالبٌ ثانٍ شارك التدوير نفسه: الجلسة وُضعت، فلا تُعاد كتابتها
+            if (ref.current.tokens?.access !== d.access) set(fromDevice(d));
             return { access: d.access };
           }
           const refresh = ref.current.tokens?.refresh;
@@ -262,7 +285,8 @@ export function SessionProvider({
             "/api/auth/refresh",
             { refresh },
           ).catch(() => null);
-          if (!r?.data) return null;
+          if (!r || (!r.data && r.status !== 401)) return "unreachable";
+          if (!r.data) return null;
           set({
             ...ref.current,
             tokens: {
@@ -435,6 +459,28 @@ export function SessionProvider({
     [fromDevice, rotateDevice, set],
   );
 
+  const reconnect = useCallback(async (): Promise<boolean> => {
+    const cur = ref.current;
+    if (cur.tokens) return true;
+    if (cur.status !== "active" || !cur.deviceId) return false;
+    let d: DeviceRefreshed | "rejected" | null;
+    try {
+      d = await rotateDevice();
+    } catch {
+      return false; // ما زال بلا شبكة
+    }
+    // أثناء الانتظار: قُفلت الجلسة أو خرج صاحبها — لا تُفتح من ورائه
+    if (ref.current.status !== "active" || ref.current.tokens) return Boolean(ref.current.tokens);
+    if (d === "rejected") {
+      // سُحب الجهاز أو أُلغيت جلسته وهو بلا اتصال: كما لو فُتح القفل متصلاً
+      set({ ...ANONYMOUS, setupDone: cur.setupDone, expired: true });
+      return false;
+    }
+    if (!d) return false;
+    set(fromDevice(d));
+    return true;
+  }, [fromDevice, rotateDevice, set]);
+
   const value = useMemo(
     () => ({
       state,
@@ -446,8 +492,20 @@ export function SessionProvider({
       forgetDevice,
       lock,
       unlock,
+      reconnect,
     }),
-    [state, api, signIn, signOut, adoptDevice, completeSetup, forgetDevice, lock, unlock],
+    [
+      state,
+      api,
+      signIn,
+      signOut,
+      adoptDevice,
+      completeSetup,
+      forgetDevice,
+      lock,
+      unlock,
+      reconnect,
+    ],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

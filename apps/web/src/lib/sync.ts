@@ -58,7 +58,7 @@ export function countPending(): Promise<number> {
 
 export function pushPending(
   maxRounds = 10,
-  opts: { manual?: boolean } = {},
+  opts: { manual?: boolean; waitMs?: number } = {},
 ): Promise<PushOnceOutcome> {
   return sharedPushPending(deps(), maxRounds, opts);
 }

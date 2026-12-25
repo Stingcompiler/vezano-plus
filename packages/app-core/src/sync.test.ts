@@ -7,9 +7,17 @@ import {
   pushOnce,
   saveOperation,
 } from "@sting/sync-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { classifyFailure, countPending, pullPending, pushPending, readLastPush } from "./sync";
+import {
+  classifyFailure,
+  countPending,
+  pullPending,
+  pushPending,
+  readLastPush,
+  SYNC_REQUEST_TIMEOUT_MS,
+  UI_PUSH_WAIT_MS,
+} from "./sync";
 
 const draft: OperationDraft = {
   operationId: "00000000-0000-7000-8000-000000000001",
@@ -216,6 +224,80 @@ describe("pushPending", () => {
     // والدورة التالية تجرّبها من جديد
     await pushPending({ api, storage, requestId });
     expect(calls[2]?.operations).toHaveLength(50);
+  });
+});
+
+describe("الانتظار والمهلة (مراجعة 2026-12-24 ج٨)", () => {
+  /** خادم لا يردّ: الطلب يبقى معلّقاً حتى يُجهَض بإشارته، كواي فاي متصل بلا إنترنت. */
+  function hangingApi() {
+    const signals: AbortSignal[] = [];
+    const api = {
+      POST: (_path: string, init: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          if (init.signal) {
+            signals.push(init.signal);
+            init.signal.addEventListener("abort", () => reject(new Error("aborted")));
+          }
+        }),
+    } as unknown as ContractsClient;
+    return { api, signals };
+  }
+
+  it("شاشة بعد الحفظ لا تنتظر خادماً لا يردّ: تعود بعابر «مهلة» والعملية باقية للرفع", async () => {
+    vi.useFakeTimers();
+    try {
+      const storage = new MemoryStorage();
+      await saveOperation(storage, draft);
+      const { api, signals } = hangingApi();
+      let settled: string | undefined;
+      void pushPending({ api, storage, requestId }).then((out) => {
+        settled = out.kind === "retry" ? out.failure.reason : out.kind;
+      });
+      await vi.advanceTimersByTimeAsync(UI_PUSH_WAIT_MS - 1);
+      expect(settled).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe("timeout");
+      // الطلب نفسه ما زال في الطريق، ويُجهَض عند مهلة الطلب فتعود العملية محلية تُعاد لاحقاً
+      expect(signals[0]?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(SYNC_REQUEST_TIMEOUT_MS);
+      expect(signals[0]?.aborted).toBe(true);
+      await vi.waitFor(async () => expect(await countPending(storage)).toBe(1));
+      expect((await readLastPush(storage))?.kind).toBe("retry");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("الدورة الخلفية (waitMs: 0) تنتظر حتى مهلة الطلب، والرفع اليدوي بلا حدّ انتظار", async () => {
+    vi.useFakeTimers();
+    try {
+      const storage = new MemoryStorage();
+      await saveOperation(storage, draft);
+      const { api } = hangingApi();
+      let settled: string | undefined;
+      void pushPending({ api, storage, requestId }, 10, { waitMs: 0 }).then((out) => {
+        settled = out.kind === "retry" ? out.failure.reason : out.kind;
+      });
+      await vi.advanceTimersByTimeAsync(UI_PUSH_WAIT_MS + 1);
+      expect(settled).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(SYNC_REQUEST_TIMEOUT_MS);
+      await vi.waitFor(() => expect(settled).toBe("network"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ردّ سريع لا يترك مؤقّتاً خلفه", async () => {
+    vi.useFakeTimers();
+    try {
+      const storage = new MemoryStorage();
+      await saveOperation(storage, draft);
+      const { api } = fakeApi(accept);
+      expect((await pushPending({ api, storage, requestId })).kind).toBe("idle");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

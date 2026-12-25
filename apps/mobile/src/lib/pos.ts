@@ -240,6 +240,9 @@ export function useSale() {
 
   /** محاولة الرفع الأولى بعد الحفظ؛ فشلها لا يمسّ البيع المحفوظ. */
   const pushAfterSave = async () => {
+    // المحفوظ محلياً يُعرض محفوظاً فوراً؛ الشاشة لا تنتظر الخادم لتغادر «جارٍ الحفظ» (ج٨)
+    setPush("pending");
+    setPhase("saved");
     try {
       const storage = await getStorage();
       const out = await pushPending({ api, storage, requestId: newId });
@@ -252,8 +255,6 @@ export function useSale() {
       );
     } catch {
       setPush("failed");
-    } finally {
-      setPhase("saved");
     }
   };
 

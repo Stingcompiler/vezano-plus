@@ -59,7 +59,7 @@ export function BackgroundSync() {
       if (busy || !navigator.onLine || document.visibilityState === "hidden") return;
       busy = true;
       try {
-        if ((await countPending()) > 0) await pushPending();
+        if ((await countPending()) > 0) await pushPending(10, { waitMs: 0 });
         // نسخة الجهاز من الكتالوج والأرصدة: كانت لا تُحدَّث إلا بفتح شاشاتها (مراجعة 2026-12-23 م٧)
         if (await hasLocalSetup()) {
           // السحب أولاً: هو الذي يقول إن أرصدة الخادم تغيّرت من جهاز آخر فتُجلب الآن لا بعد عشر دقائق

@@ -21,3 +21,25 @@ export async function openSeedPage(page: Page, path = "/welcome"): Promise<void>
     }
   });
 }
+
+/**
+ * تُنفَّذ داخل الصفحة (`page.evaluate(holdLocalWrites, ms)`): تمسك مخازن الدفتر بمعاملة كتابة مدة `ms`،
+ * فكل كتابة تالية تنتظر حتى تنتهي. بها تُرى حالة «جارٍ الحفظ»، وعمرها الحفظ المحلي لا ردّ الخادم
+ * (مراجعة 2026-12-24 ج٨).
+ */
+export async function holdLocalWrites(ms: number): Promise<void> {
+  const req = indexedDB.open("sting-bootstrap");
+  const db = await new Promise<IDBDatabase>((res, rej) => {
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(new Error(String(req.error)));
+  });
+  const stores = [...db.objectStoreNames];
+  const tx = db.transaction(stores, "readwrite");
+  const until = Date.now() + ms;
+  const spin = () => {
+    // طلب بعد طلب يُبقي المعاملة حيّة؛ بانقضاء المدة تُترك فتُختم
+    if (Date.now() < until) tx.objectStore(stores[0] ?? "meta").count().onsuccess = spin;
+  };
+  spin();
+  tx.oncomplete = () => db.close();
+}

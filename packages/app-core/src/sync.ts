@@ -56,6 +56,30 @@ export function classifyFailure(
   return { ok: false, kind: "transient", reason: "server_error", status };
 }
 
+/**
+ * مهلة طلب المزامنة الواحد. `fetch` بلا مهلة: على واي فاي متصل بلا إنترنت يبقى الطلب معلّقاً حتى
+ * يتخلى عنه النظام (دقائق)، فتدور شاشة «تم الحفظ» وتُحبس دورة المزامنة الخلفية كلها وراءه
+ * (مراجعة 2026-12-24 ج٨). الإجهاض يُرمى، والمحرّك يعدّه عابر شبكة فيعيد العملية نفسها — والخادم
+ * يعرفها بمعرّفها إن كانت وصلت.
+ */
+export const SYNC_REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * أقصى ما تنتظره شاشة أول رفع بعد الحفظ. ما حُفظ محلياً محفوظ؛ إن لم يردّ الخادم في هذه المدة تُعرض
+ * الشاشة كما لو تعذّر الرفع الآن، والرفع نفسه ماضٍ في الخلفية (ج٨).
+ */
+export const UI_PUSH_WAIT_MS = 8_000;
+
+async function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await run(ctl.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** تخزينٌ أُعيد ما علق فيه «قيد الرفع» من تشغيل سابق — مرة لكل نسخة تخزين، أي لكل تشغيل. */
 const recoveredStorages = new WeakSet<StoragePort>();
 
@@ -66,13 +90,16 @@ export function createPushTransport(
   return {
     async push(envelope: PushEnvelope) {
       const left = pendingAfter ? await pendingAfter(envelope.operations.length) : undefined;
-      const { data, error, response } = await api.POST("/api/sync/push", {
-        body: {
-          ...envelope,
-          operations: envelope.operations.map((o) => ({ ...o })),
-          ...(left === undefined ? {} : { pending_after: Math.max(0, left) }),
-        } as never,
-      });
+      const { data, error, response } = await withTimeout(SYNC_REQUEST_TIMEOUT_MS, (signal) =>
+        api.POST("/api/sync/push", {
+          body: {
+            ...envelope,
+            operations: envelope.operations.map((o) => ({ ...o })),
+            ...(left === undefined ? {} : { pending_after: Math.max(0, left) }),
+          } as never,
+          signal,
+        }),
+      );
       const err = error as unknown as { detail?: string; sync_epoch?: string } | undefined;
       if (response.ok && data) return { ok: true, response: data as unknown as PushResponse };
       if (response.status === 401 || response.status === 403)
@@ -132,10 +159,45 @@ export function needsDeviceSession(status: number, detail: string | undefined): 
  * محاولة رفع واحدة لكل ما هو معلّق محلياً؛ تعيد نتيجة `pushOnce` الأخيرة. بعد `MAX_AUTO_ATTEMPTS`
  * أعطال متتالية يقف الرفع التلقائي (`sync.halted`) ولا يستأنفه إلا الرفع اليدوي (`manual`).
  */
-export async function pushPending(
+export function pushPending(
   deps: PushDeps,
   maxRounds = 10,
-  opts: { manual?: boolean } = {},
+  opts: {
+    manual?: boolean;
+    /**
+     * أقصى انتظار للمنادي بالملّي ثانية؛ `0` = حتى النهاية. الافتراضي `UI_PUSH_WAIT_MS` لنداء شاشة بعد
+     * حفظ، وبلا حدّ للرفع اليدوي (المستخدم طلبه ويراقبه). الدورة الخلفية تمرّر `0`: تنتظر لتتابع
+     * السحب بعده.
+     */
+    waitMs?: number;
+  } = {},
+): Promise<PushOnceOutcome> {
+  const run = runPush(deps, maxRounds, opts);
+  const waitMs = opts.waitMs ?? (opts.manual ? 0 : UI_PUSH_WAIT_MS);
+  if (waitMs <= 0) return run;
+  return new Promise<PushOnceOutcome>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      // الرفع ماضٍ في الخلفية ونتيجته تُكتب في التخزين كعادتها؛ خطؤه بعد الآن لا يصعد بلا مستمع
+      run.catch(() => undefined);
+      resolve({ kind: "retry", failure: { kind: "transient", reason: "timeout" }, delayMs: 0 });
+    }, waitMs);
+    run.then(
+      (out) => {
+        clearTimeout(timer);
+        resolve(out);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
+    );
+  });
+}
+
+async function runPush(
+  deps: PushDeps,
+  maxRounds: number,
+  opts: { manual?: boolean },
 ): Promise<PushOnceOutcome> {
   const { storage } = deps;
   if (!recoveredStorages.has(storage)) {
@@ -221,13 +283,16 @@ export async function pushPending(
 export function createPullTransport(api: ContractsClient): PullTransport {
   return {
     async pull(envelope) {
-      const { data, error, response } = await api.POST("/api/sync/pull", {
-        body: {
-          ...envelope,
-          groups: [...envelope.groups],
-          cursors: envelope.cursors.map((c) => ({ ...c })),
-        },
-      });
+      const { data, error, response } = await withTimeout(SYNC_REQUEST_TIMEOUT_MS, (signal) =>
+        api.POST("/api/sync/pull", {
+          body: {
+            ...envelope,
+            groups: [...envelope.groups],
+            cursors: envelope.cursors.map((c) => ({ ...c })),
+          },
+          signal,
+        }),
+      );
       const err = error as unknown as { detail?: string; sync_epoch?: string } | undefined;
       if (response.ok && data) return { ok: true, response: data as unknown as PullPage };
       if (response.status === 401 || response.status === 403)
@@ -275,10 +340,12 @@ export async function checkReach(
   renewDevice?: () => Promise<boolean>,
 ): Promise<ReachStatus | null> {
   try {
-    let { data, response, error } = await api.GET("/api/sync/status", {});
+    const status = () =>
+      withTimeout(SYNC_REQUEST_TIMEOUT_MS, (signal) => api.GET("/api/sync/status", { signal }));
+    let { data, response, error } = await status();
     const detail = (error as { detail?: string } | undefined)?.detail;
     if (renewDevice && needsDeviceSession(response.status, detail) && (await renewDevice())) {
-      ({ data, response, error } = await api.GET("/api/sync/status", {}));
+      ({ data, response, error } = await status());
     }
     const body = data as unknown as ReachStatus | undefined;
     if (!response.ok || !body) return null;
