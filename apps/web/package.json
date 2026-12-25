@@ -12,6 +12,7 @@
     "e2e:install": "playwright install chromium",
     "prepare-fonts": "node scripts/prepare-fonts.mjs",
     "e2e:gate": "playwright test -c playwright.gate.config.ts",
+    "e2e:prod": "playwright test -c playwright.prod.config.ts",
     "shots": "playwright test -c playwright.shots.config.ts"
   },
   "dependencies": {

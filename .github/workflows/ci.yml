@@ -126,6 +126,14 @@ jobs:
             echo "::warning::خادم التطوير أعاد تشغيل نفسه أثناء الاختبارات — زد عدد الأشواط"
           fi
           exit $status
+      # القبول على بناء الإنتاج نفسه (`next start` وعامل الخدمة يعمل): كل ما سبق يجري على خادم التطوير،
+      # فانهار التنقل بلا اتصال في الإنتاج والاختبارات خضراء (مراجعة 2026-12-24 ج١، ج٥٣)
+      - name: القبول على بناء الإنتاج (${{ matrix.project }}) — التنقل بلا اتصال
+        if: always()
+        env:
+          CI: "1"
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/prod
+        run: pnpm --filter @sting/web e2e:prod --project=${{ matrix.project }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
