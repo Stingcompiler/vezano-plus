@@ -167,6 +167,24 @@ function acceptPush(
   });
 }
 
+/** تمسك مخازن الدفتر بمعاملة كتابة مدة `ms`: كل كتابة تالية تنتظر حتى تنتهي. */
+async function holdLocalWrites(ms: number): Promise<void> {
+  const req = indexedDB.open("sting-bootstrap");
+  const db = await new Promise<IDBDatabase>((res, rej) => {
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(new Error(String(req.error)));
+  });
+  const stores = [...db.objectStoreNames];
+  const tx = db.transaction(stores, "readwrite");
+  const until = Date.now() + ms;
+  const spin = () => {
+    // طلب بعد طلب يُبقي المعاملة حيّة؛ بانقضاء المدة تُترك فتُختم
+    if (Date.now() < until) tx.objectStore(stores[0] ?? "meta").count().onsuccess = spin;
+  };
+  spin();
+  tx.oncomplete = () => db.close();
+}
+
 interface Local {
   readonly ops: {
     kind: string;
@@ -303,9 +321,12 @@ test.describe("POS-05", () => {
 
   test("saving: زرّ واحد يُقفل ولا رسالة نجاح قبل الاكتمال", async ({ page }, info) => {
     await seed(page);
-    await acceptPush(page, [], 8000);
+    await acceptPush(page, []);
     await login(page);
     await page.getByRole("button", { name: "مبلغ مضبوط" }).click();
+    // «جارٍ الحفظ» عمرها الحفظ المحلي وحده (ج٨)، فيُبطَّأ هو: معاملة كتابة تمسك المخازن ثوانيَ،
+    // كتبويب آخر يكتب أو قرص بطيء، ومعاملة البيع تنتظر دورها خلفها
+    await page.evaluate(holdLocalWrites, 5000);
     await page.getByRole("button", { name: /حفظ البيع/ }).click();
     await expect(page.getByRole("button", { name: /حفظ البيع/ })).toHaveAttribute(
       "aria-disabled",
@@ -323,6 +344,29 @@ test.describe("POS-05", () => {
     await expect(page.locator('[data-screen="POS-05"][data-state="success"]')).toBeVisible({
       timeout: 15_000,
     });
+  });
+
+  test("خادم لا يردّ: «اكتمل البيع» فور الحفظ المحلي والرفع معلّق (مراجعة 2026-12-24 ج٨)", async ({
+    page,
+  }) => {
+    await seed(page);
+    const pushed: { kind: string; members: { entity: string }[] }[] = [];
+    // واي فاي متصل بلا إنترنت: الطلب يخرج ولا يعود ردّه
+    await acceptPush(page, pushed, 25_000);
+    await login(page);
+    await page.getByRole("button", { name: "مبلغ مضبوط" }).click();
+    await page.getByRole("button", { name: /حفظ البيع/ }).click();
+    // كانت الشاشة تبقى على «جارٍ الحفظ» حتى يردّ الخادم، والسلة قد أُفرغت
+    await expect(page.locator('[data-screen="POS-05"][data-state="success"]')).toBeVisible({
+      timeout: 5000,
+    });
+    await expect(page.locator('[data-screen="POS-05"]')).toContainText("اكتمل البيع");
+    await expect(page.getByRole("button", { name: "بيع جديد" })).toBeEnabled();
+    const local = await readLocal(page);
+    expect(local.sales).toHaveLength(1);
+    expect(local.cartLines).toBe(0);
+    // الرفع خرج فعلاً ولم يُنتظر
+    await expect.poll(() => pushed.length).toBe(1);
   });
 
   test("فشل الحفظ المحلي يُقال ويعيد الزر، والإعادة تحفظ بيعاً واحداً (مراجعة 2026-12-23 م٤)", async ({
