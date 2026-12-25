@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { expectFrame } from "./frame-match";
 import { fromFrame } from "./frame-provenance";
-import { openSeedPage } from "./seed-page";
+import { holdLocalWrites, openSeedPage } from "./seed-page";
 
 /**
  * T1.16 — POS-05 (5) + خط حفظ البيع. مستلَم وباقٍ محسوبان محلياً (ACC-24)؛ عملية `sale` بأعضائها في
@@ -165,24 +165,6 @@ function acceptPush(
       }),
     );
   });
-}
-
-/** تمسك مخازن الدفتر بمعاملة كتابة مدة `ms`: كل كتابة تالية تنتظر حتى تنتهي. */
-async function holdLocalWrites(ms: number): Promise<void> {
-  const req = indexedDB.open("sting-bootstrap");
-  const db = await new Promise<IDBDatabase>((res, rej) => {
-    req.onsuccess = () => res(req.result);
-    req.onerror = () => rej(new Error(String(req.error)));
-  });
-  const stores = [...db.objectStoreNames];
-  const tx = db.transaction(stores, "readwrite");
-  const until = Date.now() + ms;
-  const spin = () => {
-    // طلب بعد طلب يُبقي المعاملة حيّة؛ بانقضاء المدة تُترك فتُختم
-    if (Date.now() < until) tx.objectStore(stores[0] ?? "meta").count().onsuccess = spin;
-  };
-  spin();
-  tx.oncomplete = () => db.close();
 }
 
 interface Local {
