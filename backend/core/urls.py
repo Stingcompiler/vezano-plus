@@ -50,7 +50,6 @@ from core.org_views import (
     InvitationsView,
     OwnershipActionView,
     OwnershipView,
-    PlatformProofReviewView,
     RolesView,
     SettingsView,
     SubscriptionAddonView,
@@ -243,11 +242,6 @@ urlpatterns = [
         "org/subscription/proofs/<uuid:proof_id>/image",
         SubscriptionProofImageView.as_view(),
         name="org-subscription-proof-image",
-    ),
-    path(
-        "platform/tenants/<uuid:tenant_id>/subscription-proofs/<uuid:proof_id>/review",
-        PlatformProofReviewView.as_view(),
-        name="platform-proof-review",
     ),
     path(
         "org/users/<uuid:user_id>/revocation",

@@ -72,9 +72,11 @@ def _iso(dt: Any) -> str:
 # ------------------------------------------------------------------ PLT-01 الدخول
 
 
-def ensure_operator(user: User) -> OperatorProfile:
+def ensure_operator(user: User, role: str = OperatorProfile.Role.SUPPORT.value) -> OperatorProfile:
+    """ملف المشغّل؛ من لا ملف له يُنشأ «دعماً» (أقل صلاحية) كما يعامله `roles.role_of`. كان الدخول
+    ينشئه «مديراً» بافتراض النموذج (مراجعة 2026-12-27). `role` لا يغيّر ملفاً قائماً."""
     prof, _ = OperatorProfile.objects.get_or_create(
-        user=user, defaults={"totp_secret": totp.new_secret()}
+        user=user, defaults={"totp_secret": totp.new_secret(), "role": role}
     )
     return prof
 

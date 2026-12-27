@@ -17,7 +17,13 @@ from django.utils import timezone
 from core.models import Notification, Session, Tenant, User
 from core.tenancy import platform_context
 from stingops import metrics, offsite
-from stingops.models import OperatorAccessLog, PlatformAnnouncement, RestoreDrill, ServerBackup
+from stingops.models import (
+    OperatorAccessLog,
+    OperatorProfile,
+    PlatformAnnouncement,
+    RestoreDrill,
+    ServerBackup,
+)
 from stingops.review import ReviewRejected, _iso
 from sync.models import Operation, QuarantinedOperation
 
@@ -422,7 +428,13 @@ def request_live_restore(
         missing.append("تأكيد كتابيّ لاسم البيئة")
     with platform_context():
         approver = (
-            User.unscoped.filter(is_platform_staff=True, display_name=second_approver.strip())
+            # مدير فعّال غير الطالب: كان أي اسم مشغّل يكفي ولو معطّلاً أو «دعماً» (مراجعة 2026-12-27)
+            User.unscoped.filter(
+                is_platform_staff=True,
+                is_active=True,
+                operator_profile__role=OperatorProfile.Role.ADMIN,
+                display_name=second_approver.strip(),
+            )
             .exclude(id=viewer.id)
             .first()
             if second_approver.strip()

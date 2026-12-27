@@ -132,6 +132,8 @@ class MarketOffer(TenantScoped):
     suspended_reason_code = models.CharField(max_length=14, blank=True, default="")
     suspended_reason = models.CharField(max_length=400, blank=True, default="")
     suspended_by_name = models.CharField(max_length=200, blank=True, default="")
+    # حساب المشغّل الذي علّق: مراجع الاعتراض يُقارن به لا بالاسم. فارغ لتعليق سبق الحقل
+    suspended_by_operator = models.UUIDField(null=True, blank=True)
     appeal_status = models.CharField(max_length=10, blank=True, default="")
     appeal_note = models.CharField(max_length=600, blank=True, default="")
     appeal_doc_name = models.CharField(max_length=200, blank=True, default="")

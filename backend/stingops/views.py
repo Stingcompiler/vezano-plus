@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 from core import home, ratelimit
 from core.auth.tokens import OPERATOR_SESSION_HOURS as _OPERATOR_SESSION_HOURS
 from core.auth.tokens import AuthContext
-from core.models import Tenant
+from core.models import Tenant, User
 from core.public_views import client_ip
 from core.tenancy import platform_context, tenant_context
 from stingops import roles, services
@@ -48,6 +48,14 @@ def _login_wait(seconds: int) -> Response:
         status=status.HTTP_429_TOO_MANY_REQUESTS,
         headers={"Retry-After": str(seconds)},
     )
+
+
+def _log(operator: User, action: str, *, tenant_id: Any = None, detail: str = "") -> None:
+    """أثر فعل مشغّل في السجل الذي تعرضه PLT-19 — لما لا يسجّله منطقه بنفسه."""
+    with platform_context():
+        OperatorAccessLog.objects.create(
+            operator=operator, tenant_id=tenant_id, action=action, detail=detail[:300]
+        )
 
 
 class OperatorLoginView(APIView):
@@ -222,7 +230,7 @@ class OperatorPasswordView(APIView):
 
     permission_classes = (IsAuthenticated,)
 
-    @extend_schema(request=None, responses={200: None, 400: None, 403: None})
+    @extend_schema(request=None, responses={200: None, 400: None, 403: None, 429: None})
     def post(self, request: Request) -> Response:
         from stingops import operators
 
@@ -233,10 +241,13 @@ class OperatorPasswordView(APIView):
         try:
             operators.change_own_password(
                 user=auth.user,
+                session=auth.session,
                 current=str(body.get("current") or ""),
                 new=str(body.get("new") or ""),
             )
         except operators.OperatorOpRejected as e:
+            if e.status == status.HTTP_429_TOO_MANY_REQUESTS:
+                return _login_wait(operators.PASSWORD_WINDOW_SECONDS)
             return Response({"detail": e.code}, status=e.status)
         return Response({"ok": True})
 
@@ -1252,6 +1263,12 @@ class OperatorMessageHandleView(APIView):
             )
         except inbox.InboxRejected as e:
             return Response({"detail": e.code}, status=e.status)
+        _log(
+            auth.user,
+            "message_handled",
+            tenant_id=inbox.message_tenant(report_id),
+            detail=str(out["reference"]),
+        )
         return Response(out)
 
 
@@ -1311,6 +1328,12 @@ class OperatorFeedbackUpdateView(APIView):
             )
         except feedback_ops.FeedbackOpsRejected as e:
             return Response({"detail": e.code}, status=e.status)
+        _log(
+            auth.user,
+            "feedback_updated",
+            tenant_id=tenant_id,
+            detail=f"{out['reference']} · {out['status']}",
+        )
         return Response(out)
 
 
@@ -1323,12 +1346,16 @@ class OperatorFeedbackAttachmentView(APIView):
     def get(self, request: Request, tenant_id: uuid.UUID, feedback_id: uuid.UUID) -> Response:
         from stingops import feedback_ops
 
-        if _operator(request) is None:
+        auth = _operator(request)
+        if auth is None:
             return Response({"detail": "operator_required"}, status=status.HTTP_403_FORBIDDEN)
         try:
-            return Response(feedback_ops.attachment(tenant_id, feedback_id))
+            out = feedback_ops.attachment(tenant_id, feedback_id)
         except feedback_ops.FeedbackOpsRejected as e:
             return Response({"detail": e.code}, status=e.status)
+        # لقطة شاشة تاجر قد تحمل أرقامه: كل مشاهدة تُسجَّل كصورة إثبات الدفع
+        _log(auth.user, "feedback_attachment_viewed", tenant_id=tenant_id, detail=str(feedback_id))
+        return Response(out)
 
 
 class OperatorPublicFeedbackUpdateView(APIView):
@@ -1354,6 +1381,11 @@ class OperatorPublicFeedbackUpdateView(APIView):
             )
         except feedback_ops.FeedbackOpsRejected as e:
             return Response({"detail": e.code}, status=e.status)
+        _log(
+            auth.user,
+            "feedback_emailed" if out["email"] == "sent" else "feedback_updated",
+            detail=f"{out['reference']} · {out['status']}",
+        )
         return Response(out)
 
 

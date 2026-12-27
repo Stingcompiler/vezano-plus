@@ -59,7 +59,6 @@ from market.views import (
     MarketSharePreviewView,
     MarketUnfollowView,
     MarketVerificationSubmitView,
-    PlatformMarketVerificationReviewView,
     PublicInviteAcceptView,
     PublicInviteView,
     PublicOfferDetailView,
@@ -120,12 +119,6 @@ urlpatterns = [
         "market/following/<uuid:follow_id>/unfollow",
         MarketUnfollowView.as_view(),
         name="market-unfollow",
-    ),
-    # PLT-06 (T3.20 لاحقاً): مراجعة مشرف السوق عبر الـAPI
-    path(
-        "platform/tenants/<uuid:tenant_id>/market-verification/review",
-        PlatformMarketVerificationReviewView.as_view(),
-        name="platform-market-verification-review",
     ),
     path("market/share/preview", MarketSharePreviewView.as_view(), name="market-share-preview"),
     path("market/invites", MarketInvitesView.as_view(), name="market-invites"),

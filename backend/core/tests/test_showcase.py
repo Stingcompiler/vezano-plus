@@ -33,7 +33,7 @@ def _operator() -> None:
             is_platform_staff=True,
             account=acc,
         )
-        ensure_operator(op)
+        ensure_operator(op, "admin")
 
 
 def test_showcase_seeds_consistent_content_and_wipes_cleanly() -> None:

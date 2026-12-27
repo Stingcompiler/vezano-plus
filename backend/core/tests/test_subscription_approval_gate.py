@@ -78,17 +78,13 @@ def test_nothing_activates_before_admin_approval(ctx: dict[str, Any]) -> None:  
         ids.append(r.json()["proof"]["id"])
     # الرفع لا يفعّل شيئاً
     assert _snapshot(ctx["tenant"].id) == before
-    # لا مالك ولا دعم ولا بلا جلسة يعتمد — على المسارين
+    # لا مالك ولا دعم ولا بلا جلسة يعتمد
     sup = _support_headers()
     for pid in ids:
         strict = f"/api/platform/proofs/{ctx['tenant'].id}/{pid}/approve"
-        legacy = f"/api/platform/tenants/{ctx['tenant'].id}/subscription-proofs/{pid}/review"
         for headers in (owner, sup, {}):
             assert c.post(
                 strict, {}, content_type="application/json", headers=headers
-            ).status_code in {401, 403}
-            assert c.post(
-                legacy, {"decision": "approve"}, content_type="application/json", headers=headers
             ).status_code in {401, 403}
     assert _snapshot(ctx["tenant"].id) == before
     # مدير المنصة يعتمد فتسري الإضافة الآن
@@ -118,10 +114,8 @@ def _other_tenant_pending_proof(reference: str) -> tuple[Tenant, str]:
     return other, str(p.id)
 
 
-@pytest.mark.parametrize("path", ["strict", "legacy"])
 def test_approved_reference_cannot_approve_another_tenant(
     ctx: dict[str, Any],  # noqa: F811
-    path: str,
 ) -> None:
     c = Client()
     owner = _h(ctx["tokens"]["owner"])
@@ -141,12 +135,7 @@ def test_approved_reference_cannot_approve_another_tenant(
     # المنشأة الأخرى ترفع الرقم نفسه (الفريدة داخل المنشأة وحدها)
     other, pid = _other_tenant_pending_proof("BANK-777")
     before = _snapshot(other.id)
-    if path == "strict":
-        url = f"/api/platform/proofs/{other.id}/{pid}/approve"
-        body: dict[str, Any] = {}
-    else:
-        url = f"/api/platform/tenants/{other.id}/subscription-proofs/{pid}/review"
-        body = {"decision": "approve"}
-    r = c.post(url, body, content_type="application/json", headers=admin)
+    url = f"/api/platform/proofs/{other.id}/{pid}/approve"
+    r = c.post(url, {}, content_type="application/json", headers=admin)
     assert r.status_code == 400 and r.json()["detail"] == "reference_used", r.content
     assert _snapshot(other.id) == before
