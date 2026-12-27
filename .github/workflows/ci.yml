@@ -80,7 +80,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @sting/mobile test -- --ci
+      # بلا `--`: pnpm يمرّرها إلى jest فيقرأ `--ci` اسم ملف ولا يشغّل اختباراً
+      - run: pnpm --filter @sting/mobile exec jest --ci
       - run: pnpm --filter @sting/mobile exec expo export --platform android --platform ios --output-dir /tmp/expo-export
         env:
           CI: "1"
