@@ -4264,23 +4264,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/platform/tenants/{tenant_id}/market-verification/review": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description PLT-06 عبر الـAPI: `{decision: verified|needs_more|rejected, reasons?: {field: text}}`. */
-        post: operations["platform_tenants_market_verification_review_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/platform/tenants/{tenant_id}/subscription": {
         parameters: {
             query?: never;
@@ -4292,26 +4275,6 @@ export interface paths {
         put?: never;
         /** @description PLT-13: تصرّف المشغّل في اشتراك مستأجر — تمديد/تغيير باقة/إيقاف/استئناف/ملاحظة بسبب مسجَّل. */
         post: operations["platform_tenants_subscription_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/platform/tenants/{tenant_id}/subscription-proofs/{proof_id}/review": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * @description مراجعة المشغّل (PLT-03 لاحقاً): الاعتماد يمدّد شهراً بمرجع الرقم مرة واحدة؛ الرفض بسبب.
-         *     لموظف المنصة (`is_platform_staff`) ضمن سياق المستأجر المذكور.
-         */
-        post: operations["platform_tenants_subscription_proofs_review_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6307,16 +6270,6 @@ export interface components {
             /** @default  */
             note: string;
         };
-        ProofReview: {
-            decision: components["schemas"]["ProofReviewDecisionEnum"];
-            reason?: string;
-        };
-        /**
-         * @description * `approve` - approve
-         *     * `reject` - reject
-         * @enum {string}
-         */
-        ProofReviewDecisionEnum: "approve" | "reject";
         PublicContact: {
             name: string;
             whatsapp: string;
@@ -17067,12 +17020,6 @@ export interface components {
                 users: number;
             };
         };
-        PostPlatformTenantsByTenantIdMarketVerificationReviewResponse: {
-            review_reasons: {
-                registry_doc?: string;
-            };
-            verification: string;
-        };
         PostPlatformTenantsByTenantIdSubscriptionResponse: {
             result: {
                 changes?: {
@@ -17186,33 +17133,6 @@ export interface components {
                     };
                 };
                 users: number;
-            };
-        };
-        PostPlatformTenantsByTenantIdSubscriptionProofsByProofIdReviewResponse: {
-            proof: {
-                addon_kind: string;
-                addon_qty: number;
-                amount_minor: string;
-                cycle: string;
-                cycle_label: string;
-                extension_days: number;
-                has_image: boolean;
-                id: string;
-                image_name: string;
-                image_size: number;
-                kind: string;
-                period_label: string;
-                plan_code: string;
-                receipt: {
-                    id: string;
-                    number: string;
-                } | null;
-                reference: string;
-                rejection_reason: string;
-                reviewed_at: string;
-                reviewed_by_name: string;
-                status: string;
-                submitted_at: string;
             };
         };
         GetPlatformTenantsDirectoryResponse: {
@@ -29669,6 +29589,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description No response body */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     platform_messages_retrieve: {
@@ -30511,49 +30438,6 @@ export interface operations {
             };
         };
     };
-    platform_tenants_market_verification_review_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tenant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PostPlatformTenantsByTenantIdMarketVerificationReviewResponse"];
-                };
-            };
-            /** @description No response body */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No response body */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No response body */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     platform_tenants_subscription_create: {
         parameters: {
             query?: never;
@@ -30597,54 +30481,6 @@ export interface operations {
             };
             /** @description No response body */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    platform_tenants_subscription_proofs_review_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                proof_id: string;
-                tenant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProofReview"];
-            };
-        };
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PostPlatformTenantsByTenantIdSubscriptionProofsByProofIdReviewResponse"];
-                };
-            };
-            /** @description No response body */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No response body */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No response body */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };

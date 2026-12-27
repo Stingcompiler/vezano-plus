@@ -14,6 +14,7 @@ import "@/features/public/public.css";
 import "@/features/market/market.css";
 import "./platform.css";
 import { agoParts } from "@/features/home/format";
+import { ADMIN_ONLY, AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { imageSrc } from "@/features/platform/image-src";
 import { PlatformFrame } from "@/features/platform/platform-nav";
@@ -189,7 +190,9 @@ export function VerificationsClient() {
                     ? "الصورة مشوّشة أو مقطوعة الأطراف."
                     : err === "not_pending"
                       ? "الطلب محسوم من قبل — لا قرار ثانٍ عليه."
-                      : err}
+                      : err === "admin_required"
+                        ? ADMIN_ONLY
+                        : err}
                 </p>
               </Notice>
             ) : null}
@@ -321,17 +324,33 @@ export function VerificationsClient() {
                     style={{ maxInlineSize: "100%" }}
                   />
                 ) : (
+                  <AdminOnly>
+                    <div className="acc-actions">
+                      <Button
+                        loading={busy === "document"}
+                        onClick={() => void act(current, "document")}
+                        disabledReason={current.has_doc ? undefined : "لم يُرفق مستند"}
+                      >
+                        افتح المستند — تُسجَّل المشاهدة
+                      </Button>
+                    </div>
+                  </AdminOnly>
+                )}
+                {!decided && !isPlatformAdmin() ? (
                   <div className="acc-actions">
                     <Button
-                      loading={busy === "document"}
-                      onClick={() => void act(current, "document")}
-                      disabledReason={current.has_doc ? undefined : "لم يُرفق مستند"}
+                      variant="quiet"
+                      onClick={() => {
+                        setCurrent(null);
+                        setDoc(null);
+                        setErr("");
+                      }}
                     >
-                      افتح المستند — تُسجَّل المشاهدة
+                      رجوع
                     </Button>
                   </div>
-                )}
-                {!decided ? (
+                ) : null}
+                {!decided && isPlatformAdmin() ? (
                   <>
                     <div className="pos-chips" role="group" aria-label="الحقل الناقص">
                       {current.checklist.map((i) => (

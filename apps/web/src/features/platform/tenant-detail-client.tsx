@@ -22,6 +22,7 @@ import "@/features/public/public.css";
 import "@/features/market/market.css";
 import "./platform.css";
 import { dayMonth, hhmm } from "@/features/home/format";
+import { ADMIN_ONLY, AdminOnly } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { PlatformFrame } from "@/features/platform/platform-nav";
 import type { TenantRow } from "@/features/platform/tenants-client";
@@ -106,6 +107,7 @@ interface UsageRow {
 
 /** أسباب الرفض من الخادم بنصّ للمشغّل */
 const OP_ERRORS: Record<string, string> = {
+  admin_required: ADMIN_ONLY,
   reason_required: "السبب مطلوب — يُسجَّل في تدقيق المستأجر.",
   limits_invalid: "الزيادة رقم بين 0 و100.",
   nothing_to_change: "لا تغيير عن الزيادات الحالية.",
@@ -420,135 +422,137 @@ export function TenantDetailClient({ id }: { id: string }) {
                 ) : null}
 
                 <h3 className="cat-head__title">إدارة الاشتراك — كل تصرّف بسبب يراه المالك</h3>
-                <form className="plt-ops" onSubmit={(e) => void submitOp(e)} noValidate>
-                  <div className="plt-ops__tabs" role="tablist" aria-label="نوع التصرّف">
-                    {(
-                      [
-                        ...(d.status === "pending_approval" ? ["approve_trial"] : []),
-                        "extend",
-                        "plan",
-                        "limits",
-                        suspended ? "resume" : "suspend",
-                        "note",
-                      ] as OpAction[]
-                    ).map((a) => (
-                      <button
-                        key={a}
-                        type="button"
-                        role="tab"
-                        aria-selected={op === a}
-                        className={`plt-ops__tab${op === a ? " plt-ops__tab--on" : ""}`}
-                        onClick={() => {
-                          setOp(a);
-                          setOpError("");
-                          setOpDone("");
-                        }}
+                <AdminOnly>
+                  <form className="plt-ops" onSubmit={(e) => void submitOp(e)} noValidate>
+                    <div className="plt-ops__tabs" role="tablist" aria-label="نوع التصرّف">
+                      {(
+                        [
+                          ...(d.status === "pending_approval" ? ["approve_trial"] : []),
+                          "extend",
+                          "plan",
+                          "limits",
+                          suspended ? "resume" : "suspend",
+                          "note",
+                        ] as OpAction[]
+                      ).map((a) => (
+                        <button
+                          key={a}
+                          type="button"
+                          role="tab"
+                          aria-selected={op === a}
+                          className={`plt-ops__tab${op === a ? " plt-ops__tab--on" : ""}`}
+                          onClick={() => {
+                            setOp(a);
+                            setOpError("");
+                            setOpDone("");
+                          }}
+                        >
+                          {opLabel[a]}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="plt-ops__fields">
+                      {op === "extend" ? (
+                        <TextField
+                          label="أيام التمديد"
+                          hint="من تاريخ الانتهاء القائم إن لم يمضِ، وإلا من اليوم"
+                          type="number"
+                          min={1}
+                          max={365}
+                          inputMode="numeric"
+                          className="sting-mono"
+                          value={days}
+                          onChange={(e) => setDays(e.target.value)}
+                        />
+                      ) : null}
+                      {op === "plan" ? (
+                        <SelectField
+                          label="الباقة الجديدة"
+                          hint="الأثر فوري على الاستحقاق؛ التاريخ لا يتغيّر — التمديد تصرّف منفصل"
+                          value={planCode}
+                          onChange={(e) => setPlanCode(e.target.value)}
+                          options={[
+                            { value: "", label: "اختر…" },
+                            ...d.plans
+                              .filter((p) => p.code !== d.entitlement.plan_code)
+                              .map((p) => ({ value: p.code, label: p.name })),
+                          ]}
+                        />
+                      ) : null}
+                      {op === "limits" ? (
+                        <div className="plt-ops__fields plt-ops__fields--3 plt-limits">
+                          <TextField
+                            label="فروع إضافية"
+                            mono
+                            inputMode="numeric"
+                            hint={`الباقة ${d.usage?.branches.plan ?? "—"}`}
+                            value={extraBranches}
+                            onChange={(e) => setExtraBranches(e.target.value)}
+                          />
+                          <TextField
+                            label="أجهزة إضافية"
+                            mono
+                            inputMode="numeric"
+                            hint={`الباقة ${d.usage?.devices.plan ?? "—"}`}
+                            value={extraDevices}
+                            onChange={(e) => setExtraDevices(e.target.value)}
+                          />
+                          <TextField
+                            label="مستخدمون إضافيون"
+                            mono
+                            inputMode="numeric"
+                            hint={`الباقة ${d.usage?.users.plan ?? "بلا حدّ"}`}
+                            value={extraUsers}
+                            onChange={(e) => setExtraUsers(e.target.value)}
+                          />
+                        </div>
+                      ) : null}
+                      {op === "approve_trial" ? (
+                        <p className="acc-choice__note">
+                          الاعتماد يبدأ التجربة كاملة المدة من الآن ويسمح بتسجيل أجهزة المنشأة. قبله
+                          لا جهاز ولا ميزات، والمالك يرى أنها بانتظارك.
+                        </p>
+                      ) : null}
+                      {op === "suspend" ? (
+                        <p className="acc-choice__note">
+                          الإيقاف يوقف الميزات المدفوعة فقط (كالانتهاء بعد المهلة). لا يحجب الدفتر
+                          ولا البيع النقدي ولا التصدير. المالك يرى السبب في شاشة اشتراكه وفي تدقيقه.
+                        </p>
+                      ) : null}
+                      <TextAreaField
+                        label={op === "note" ? "الملاحظة" : "السبب"}
+                        hint="يُسجَّل باسمك ووقته في سجل المنصة وفي تدقيق المستأجر"
+                        required
+                        rows={2}
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                      />
+                    </div>
+                    <div className="acc-actions">
+                      <Button
+                        type="submit"
+                        loading={saving}
+                        variant={op === "suspend" ? "danger" : "primary"}
                       >
-                        {opLabel[a]}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="plt-ops__fields">
-                    {op === "extend" ? (
-                      <TextField
-                        label="أيام التمديد"
-                        hint="من تاريخ الانتهاء القائم إن لم يمضِ، وإلا من اليوم"
-                        type="number"
-                        min={1}
-                        max={365}
-                        inputMode="numeric"
-                        className="sting-mono"
-                        value={days}
-                        onChange={(e) => setDays(e.target.value)}
-                      />
-                    ) : null}
-                    {op === "plan" ? (
-                      <SelectField
-                        label="الباقة الجديدة"
-                        hint="الأثر فوري على الاستحقاق؛ التاريخ لا يتغيّر — التمديد تصرّف منفصل"
-                        value={planCode}
-                        onChange={(e) => setPlanCode(e.target.value)}
-                        options={[
-                          { value: "", label: "اختر…" },
-                          ...d.plans
-                            .filter((p) => p.code !== d.entitlement.plan_code)
-                            .map((p) => ({ value: p.code, label: p.name })),
-                        ]}
-                      />
-                    ) : null}
-                    {op === "limits" ? (
-                      <div className="plt-ops__fields plt-ops__fields--3 plt-limits">
-                        <TextField
-                          label="فروع إضافية"
-                          mono
-                          inputMode="numeric"
-                          hint={`الباقة ${d.usage?.branches.plan ?? "—"}`}
-                          value={extraBranches}
-                          onChange={(e) => setExtraBranches(e.target.value)}
-                        />
-                        <TextField
-                          label="أجهزة إضافية"
-                          mono
-                          inputMode="numeric"
-                          hint={`الباقة ${d.usage?.devices.plan ?? "—"}`}
-                          value={extraDevices}
-                          onChange={(e) => setExtraDevices(e.target.value)}
-                        />
-                        <TextField
-                          label="مستخدمون إضافيون"
-                          mono
-                          inputMode="numeric"
-                          hint={`الباقة ${d.usage?.users.plan ?? "بلا حدّ"}`}
-                          value={extraUsers}
-                          onChange={(e) => setExtraUsers(e.target.value)}
-                        />
-                      </div>
-                    ) : null}
-                    {op === "approve_trial" ? (
-                      <p className="acc-choice__note">
-                        الاعتماد يبدأ التجربة كاملة المدة من الآن ويسمح بتسجيل أجهزة المنشأة. قبله
-                        لا جهاز ولا ميزات، والمالك يرى أنها بانتظارك.
-                      </p>
-                    ) : null}
-                    {op === "suspend" ? (
-                      <p className="acc-choice__note">
-                        الإيقاف يوقف الميزات المدفوعة فقط (كالانتهاء بعد المهلة). لا يحجب الدفتر ولا
-                        البيع النقدي ولا التصدير. المالك يرى السبب في شاشة اشتراكه وفي تدقيقه.
-                      </p>
-                    ) : null}
-                    <TextAreaField
-                      label={op === "note" ? "الملاحظة" : "السبب"}
-                      hint="يُسجَّل باسمك ووقته في سجل المنصة وفي تدقيق المستأجر"
-                      required
-                      rows={2}
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                    />
-                  </div>
-                  <div className="acc-actions">
-                    <Button
-                      type="submit"
-                      loading={saving}
-                      variant={op === "suspend" ? "danger" : "primary"}
-                    >
-                      {op === "approve_trial"
-                        ? "اعتمد المنشأة وابدأ التجربة"
-                        : op === "suspend"
-                          ? "أوقف الاشتراك"
-                          : op === "resume"
-                            ? "استأنف الاشتراك"
-                            : op === "extend"
-                              ? "مدّد"
-                              : op === "plan"
-                                ? "غيّر الباقة"
-                                : op === "limits"
-                                  ? "احفظ الزيادات"
-                                  : "سجّل الملاحظة"}
-                    </Button>
-                    {opDone ? <Status state="success" label={opDone} /> : null}
-                    {opError ? <Status state="validation_error" label={opError} /> : null}
-                  </div>
-                </form>
+                        {op === "approve_trial"
+                          ? "اعتمد المنشأة وابدأ التجربة"
+                          : op === "suspend"
+                            ? "أوقف الاشتراك"
+                            : op === "resume"
+                              ? "استأنف الاشتراك"
+                              : op === "extend"
+                                ? "مدّد"
+                                : op === "plan"
+                                  ? "غيّر الباقة"
+                                  : op === "limits"
+                                    ? "احفظ الزيادات"
+                                    : "سجّل الملاحظة"}
+                      </Button>
+                      {opDone ? <Status state="success" label={opDone} /> : null}
+                      {opError ? <Status state="validation_error" label={opError} /> : null}
+                    </div>
+                  </form>
+                </AdminOnly>
 
                 <h3 className="cat-head__title">سجل الاشتراك</h3>
                 <ol className="pb-timeline plt-timeline">

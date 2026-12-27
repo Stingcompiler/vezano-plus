@@ -14,6 +14,7 @@ import "@/features/public/public.css";
 import "@/features/market/market.css";
 import "./platform.css";
 import { hhmm } from "@/features/home/format";
+import { ADMIN_ONLY, AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { PlatformFrame } from "@/features/platform/platform-nav";
 
@@ -144,8 +145,10 @@ export function BackupsClient() {
       });
       const e = r.error as unknown as
         { detail?: string; extra?: { missing?: string[] } } | undefined;
-      if (!r.response.ok) setMissing(e?.extra?.missing ?? [e?.detail ?? "server_error"]);
-      else setMissing([]);
+      if (!r.response.ok) {
+        const code = e?.detail ?? "server_error";
+        setMissing(e?.extra?.missing ?? [code === "admin_required" ? ADMIN_ONLY : code]);
+      } else setMissing([]);
     } finally {
       setBusy("");
     }
@@ -247,7 +250,7 @@ export function BackupsClient() {
           ) : (
             "صالحة — لم تُختبر بعد"
           )}
-          {b.usable ? (
+          {b.usable && isPlatformAdmin() ? (
             <div className="plt-backup__acts">
               <Button
                 variant="secondary"
@@ -268,7 +271,7 @@ export function BackupsClient() {
               </Button>
             </div>
           ) : null}
-          {liveFor === b.id ? (
+          {liveFor === b.id && isPlatformAdmin() ? (
             <div className="plt-backup__confirm">
               <p className="acc-choice__note">
                 النسخة المطلوبة: {b.kind_label} · <span className="sting-mono">{when(b)}</span> ·
@@ -470,6 +473,7 @@ export function BackupsClient() {
                     ))}
                   </div>
                 ) : null}
+                <AdminOnly />
                 <Table
                   caption="النسخ المتاحة وتجارب الاستعادة"
                   columns={columns}

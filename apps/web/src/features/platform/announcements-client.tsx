@@ -14,6 +14,7 @@ import "@/features/public/public.css";
 import "@/features/market/market.css";
 import "./platform.css";
 import { dayMonth, hhmm } from "@/features/home/format";
+import { ADMIN_ONLY, AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { PlatformFrame } from "@/features/platform/platform-nav";
 
@@ -81,6 +82,7 @@ const ERRORS: Record<string, string> = {
   audience_invalid: "اختر الجمهور من القائمة.",
   // 0005 §٢٦٣ — لا يظهر نصّ الخادم الخام (الإنجليزي) للمشغّل أبداً
   session_expired: "انتهت جلسة المشغّل — ادخل مرة أخرى ثم أعد الحفظ.",
+  admin_required: ADMIN_ONLY,
   server_error: "تعذّر الحفظ — حاول مرة أخرى بعد لحظات.",
 };
 
@@ -202,7 +204,8 @@ export function AnnouncementsClient() {
   }, [load]);
 
   useEffect(() => {
-    if (!operatorToken()) return;
+    // المعاينة لمن يصوغ: الخادم يرفضها لـ«الدعم»
+    if (!operatorToken() || !isPlatformAdmin()) return;
     const t = setTimeout(() => {
       void (async () => {
         const { data, response } = await platformApi().POST("/api/platform/announcements/preview", {
@@ -397,7 +400,8 @@ export function AnnouncementsClient() {
               </Notice>
             ) : null}
 
-            {!scheduled ? (
+            <AdminOnly />
+            {!scheduled && isPlatformAdmin() ? (
               <>
                 <div className="acc-actions">
                   {saved ? <Status state="saved_local" label="تم الحفظ" /> : null}
@@ -643,7 +647,7 @@ export function AnnouncementsClient() {
                         }
                         label={a.status_label}
                       />
-                      {a.status === "scheduled" ? (
+                      {a.status === "scheduled" && isPlatformAdmin() ? (
                         <Button
                           variant="quiet"
                           loading={busy === `cancel:${a.id}`}

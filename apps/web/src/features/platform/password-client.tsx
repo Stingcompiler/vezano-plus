@@ -20,6 +20,7 @@ const ERRORS: Record<string, string> = {
   password_too_short: "كلمة المرور 10 أحرف على الأقل.",
   password_unchanged: "اختر كلمة غير المؤقتة.",
   invalid_current_password: "الكلمة الحالية غير صحيحة.",
+  retry_after: "أعد المحاولة بعد قليل.",
   mismatch: "الكلمتان الجديدتان غير متطابقتين.",
 };
 

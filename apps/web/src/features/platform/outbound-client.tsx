@@ -13,6 +13,7 @@ import "@/features/org/org.css";
 import "@/features/public/public.css";
 import "@/features/market/market.css";
 import "./platform.css";
+import { AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { PlatformFrame } from "@/features/platform/platform-nav";
 
@@ -138,7 +139,7 @@ export function OutboundClient() {
         <>
           {c.behaviour}
           {c.note ? <div className="mp-check__hint">{c.note}</div> : null}
-          {c.key === "sms_primary" || c.key === "sms_fallback" ? (
+          {(c.key === "sms_primary" || c.key === "sms_fallback") && isPlatformAdmin() ? (
             <div className="acc-actions">
               <Button variant="quiet" loading={busy === c.key} onClick={() => void toggle(c)}>
                 {c.status === "down" ? "إعلان عودة القناة" : "إعلان تعذّر القناة"}
@@ -251,6 +252,7 @@ export function OutboundClient() {
                 </dl>
                 <h3 className="cat-head__title">القنوات والمزوّدون</h3>
                 <p className="acc-choice__note">لا مفاتيح ولا أسرار معروضة</p>
+                <AdminOnly />
                 <Table
                   caption="القنوات والمزوّدون"
                   columns={columns}

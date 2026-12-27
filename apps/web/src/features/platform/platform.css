@@ -1649,8 +1649,11 @@
   border-radius: 10px;
   cursor: pointer;
 }
-.plt-ent__switch:hover {
+.plt-ent__switch:hover:not(:disabled) {
   border-color: var(--color-brand-primary);
+}
+.plt-ent__switch:disabled {
+  cursor: default;
 }
 .plt-ent__switch:focus-visible {
   outline: 2px solid var(--color-brand-primary);

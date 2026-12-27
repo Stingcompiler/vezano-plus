@@ -9640,6 +9640,9 @@
           },
           "403": {
             "description": "No response body"
+          },
+          "429": {
+            "description": "No response body"
           }
         }
       }
@@ -10481,45 +10484,6 @@
         }
       }
     },
-    "/api/platform/tenants/{tenant_id}/market-verification/review": {
-      "post": {
-        "operationId": "platform_tenants_market_verification_review_create",
-        "description": "PLT-06 عبر الـAPI: `{decision: verified|needs_more|rejected, reasons?: {field: text}}`.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "tenant_id",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true
-          }
-        ],
-        "tags": ["platform"],
-        "responses": {
-          "200": {
-            "description": "No response body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PostPlatformTenantsByTenantIdMarketVerificationReviewResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "No response body"
-          },
-          "403": {
-            "description": "No response body"
-          },
-          "404": {
-            "description": "No response body"
-          }
-        }
-      }
-    },
     "/api/platform/tenants/{tenant_id}/subscription": {
       "post": {
         "operationId": "platform_tenants_subscription_create",
@@ -10557,64 +10521,6 @@
             "description": "No response body"
           },
           "409": {
-            "description": "No response body"
-          }
-        }
-      }
-    },
-    "/api/platform/tenants/{tenant_id}/subscription-proofs/{proof_id}/review": {
-      "post": {
-        "operationId": "platform_tenants_subscription_proofs_review_create",
-        "description": "مراجعة المشغّل (PLT-03 لاحقاً): الاعتماد يمدّد شهراً بمرجع الرقم مرة واحدة؛ الرفض بسبب.\nلموظف المنصة (`is_platform_staff`) ضمن سياق المستأجر المذكور.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "proof_id",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true
-          },
-          {
-            "in": "path",
-            "name": "tenant_id",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true
-          }
-        ],
-        "tags": ["platform"],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProofReview"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "No response body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PostPlatformTenantsByTenantIdSubscriptionProofsByProofIdReviewResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "No response body"
-          },
-          "403": {
-            "description": "No response body"
-          },
-          "404": {
             "description": "No response body"
           }
         }
@@ -15125,24 +15031,6 @@
             "maxLength": 200
           }
         }
-      },
-      "ProofReview": {
-        "type": "object",
-        "properties": {
-          "decision": {
-            "$ref": "#/components/schemas/ProofReviewDecisionEnum"
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 300
-          }
-        },
-        "required": ["decision"]
-      },
-      "ProofReviewDecisionEnum": {
-        "enum": ["approve", "reject"],
-        "type": "string",
-        "description": "* `approve` - approve\n* `reject` - reject"
       },
       "PublicContact": {
         "type": "object",
@@ -58233,25 +58121,6 @@
         "required": ["tenant"],
         "type": "object"
       },
-      "PostPlatformTenantsByTenantIdMarketVerificationReviewResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "review_reasons": {
-            "additionalProperties": false,
-            "properties": {
-              "registry_doc": {
-                "type": "string"
-              }
-            },
-            "type": "object"
-          },
-          "verification": {
-            "type": "string"
-          }
-        },
-        "required": ["verification", "review_reasons"],
-        "type": "object"
-      },
       "PostPlatformTenantsByTenantIdSubscriptionResponse": {
         "additionalProperties": false,
         "properties": {
@@ -58679,118 +58548,6 @@
           }
         },
         "required": ["result", "tenant"],
-        "type": "object"
-      },
-      "PostPlatformTenantsByTenantIdSubscriptionProofsByProofIdReviewResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "proof": {
-            "additionalProperties": false,
-            "properties": {
-              "addon_kind": {
-                "type": "string"
-              },
-              "addon_qty": {
-                "type": "integer"
-              },
-              "amount_minor": {
-                "type": "string"
-              },
-              "cycle": {
-                "type": "string"
-              },
-              "cycle_label": {
-                "type": "string"
-              },
-              "extension_days": {
-                "type": "integer"
-              },
-              "has_image": {
-                "type": "boolean"
-              },
-              "id": {
-                "type": "string"
-              },
-              "image_name": {
-                "type": "string"
-              },
-              "image_size": {
-                "type": "integer"
-              },
-              "kind": {
-                "type": "string"
-              },
-              "period_label": {
-                "type": "string"
-              },
-              "plan_code": {
-                "type": "string"
-              },
-              "receipt": {
-                "anyOf": [
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "number": {
-                        "type": "string"
-                      }
-                    },
-                    "required": ["id", "number"],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "reference": {
-                "type": "string"
-              },
-              "rejection_reason": {
-                "type": "string"
-              },
-              "reviewed_at": {
-                "type": "string"
-              },
-              "reviewed_by_name": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
-              },
-              "submitted_at": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "reference",
-              "plan_code",
-              "amount_minor",
-              "period_label",
-              "cycle",
-              "cycle_label",
-              "kind",
-              "addon_kind",
-              "addon_qty",
-              "image_name",
-              "image_size",
-              "has_image",
-              "status",
-              "submitted_at",
-              "reviewed_at",
-              "reviewed_by_name",
-              "rejection_reason",
-              "extension_days",
-              "receipt"
-            ],
-            "type": "object"
-          }
-        },
-        "required": ["proof"],
         "type": "object"
       },
       "GetPlatformTenantsDirectoryResponse": {

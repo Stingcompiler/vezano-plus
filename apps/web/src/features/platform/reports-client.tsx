@@ -13,6 +13,7 @@ import "@/features/org/org.css";
 import "@/features/public/public.css";
 import "@/features/market/market.css";
 import "./platform.css";
+import { ADMIN_ONLY, AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { PlatformFrame } from "@/features/platform/platform-nav";
 
@@ -220,7 +221,9 @@ export function ReportsClient() {
                     ? "الاعتراض يذهب لمراجِع مختلف عن من علّق — لا حسم من طرف واحد."
                     : err === "already_decided"
                       ? "البلاغ محسوم من قبل."
-                      : err}
+                      : err === "admin_required"
+                        ? ADMIN_ONLY
+                        : err}
                 </p>
               </Notice>
             ) : null}
@@ -364,7 +367,23 @@ export function ReportsClient() {
                   قبل التعليق تبقى قائمة بين طرفيها، ومخزون البائع ودفتره لا يُلمسان. التعليق إجراء
                   نشر لا إجراء محاسبي.
                 </p>
-                {!decided && current.status === "under_review" ? (
+                {!decided && current.status === "under_review" && !isPlatformAdmin() ? (
+                  <>
+                    <AdminOnly />
+                    <div className="acc-actions">
+                      <Button
+                        variant="quiet"
+                        onClick={() => {
+                          setCurrent(null);
+                          setErr("");
+                        }}
+                      >
+                        رجوع
+                      </Button>
+                    </div>
+                  </>
+                ) : null}
+                {!decided && current.status === "under_review" && isPlatformAdmin() ? (
                   <>
                     <h3 className="cat-head__title">قرار المراجعة</h3>
                     <p className="acc-choice__note">
@@ -431,6 +450,7 @@ export function ReportsClient() {
                   قدّم البائع مستنداً يثبت هويته. الاعتراض يذهب لمراجِع مختلف عن من علّق، وحتى حسمه
                   يبقى القرار الأول ساري المفعول ومعلَناً — لا حسم من طرف واحد.
                 </p>
+                <AdminOnly />
                 <ul className="cus-list">
                   {data.appeals.map((a) => (
                     <li key={a.offer_id}>
@@ -445,26 +465,28 @@ export function ReportsClient() {
                         {a.has_doc ? ` · مستند: ${a.appeal_doc_name}` : ""}
                       </div>
                       <Status state="stale" label="التعليق سارٍ حتى الحسم" />
-                      <TextField
-                        label="ملاحظة الحسم"
-                        value={appealNote}
-                        onChange={(e) => setAppealNote(e.target.value)}
-                      />
-                      <div className="acc-actions">
-                        <Button
-                          loading={busy === "appeal:reverse"}
-                          onClick={() => void decideAppeal(a, "reverse")}
-                        >
-                          إلغاء التعليق
-                        </Button>
-                        <Button
-                          variant="quiet"
-                          loading={busy === "appeal:uphold"}
-                          onClick={() => void decideAppeal(a, "uphold")}
-                        >
-                          إبقاء التعليق
-                        </Button>
-                      </div>
+                      <AdminOnly quiet>
+                        <TextField
+                          label="ملاحظة الحسم"
+                          value={appealNote}
+                          onChange={(e) => setAppealNote(e.target.value)}
+                        />
+                        <div className="acc-actions">
+                          <Button
+                            loading={busy === "appeal:reverse"}
+                            onClick={() => void decideAppeal(a, "reverse")}
+                          >
+                            إلغاء التعليق
+                          </Button>
+                          <Button
+                            variant="quiet"
+                            loading={busy === "appeal:uphold"}
+                            onClick={() => void decideAppeal(a, "uphold")}
+                          >
+                            إبقاء التعليق
+                          </Button>
+                        </div>
+                      </AdminOnly>
                     </li>
                   ))}
                 </ul>
