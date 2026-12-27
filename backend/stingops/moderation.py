@@ -211,6 +211,7 @@ def decide_report(
         offer.suspended_reason_code = reason_code
         offer.suspended_reason = f"{label} — {reason_text}"[:400]
         offer.suspended_by_name = viewer.display_name
+        offer.suspended_by_operator = viewer.id
         offer.appeal_status = ""
         offer.save()
         # يظهر للبائع فوراً في سجلّه (MP-14) — بلا تعليق صامت
@@ -243,7 +244,13 @@ def decide_appeal(
         raise ReviewRejected("not_found", 404)
     if offer.appeal_status != "open":
         raise ReviewRejected("no_open_appeal", 409)
-    if offer.suspended_by_name == viewer.display_name:
+    # بالحساب لا بالاسم: اسمان متطابقان كانا يمنعان مراجعاً صحيحاً (مراجعة 2026-12-27)
+    same = (
+        offer.suspended_by_operator == viewer.id
+        if offer.suspended_by_operator is not None
+        else offer.suspended_by_name == viewer.display_name
+    )
+    if same:
         raise ReviewRejected("same_reviewer", 409)
     if decision not in {"uphold", "reverse"}:
         raise ReviewRejected("decision_invalid")
@@ -258,6 +265,7 @@ def decide_appeal(
             offer.suspended_reason_code = ""
             offer.suspended_reason = ""
             offer.suspended_by_name = ""
+            offer.suspended_by_operator = None
         offer.save()
         audit.record(
             kind="market.suspension_appeal_decided",

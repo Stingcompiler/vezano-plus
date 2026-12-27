@@ -172,7 +172,6 @@ export const API_ERROR_CODES = [
   "plan_archived",
   "plan_feature_required",
   "plan_invalid",
-  "platform_staff_required",
   "pos_core_required",
   "price_changed",
   "price_owner_only",
@@ -205,6 +204,7 @@ export const API_ERROR_CODES = [
   "scope_required",
   "self_acknowledge",
   "self_approval",
+  "self_password",
   "self_role",
   "seller_not_verified",
   "send_failed",
@@ -2062,6 +2062,10 @@ export const API_ERRORS_BY_OPERATION: Readonly<
       status: 400,
       code: "password_unchanged",
     },
+    {
+      status: 429,
+      code: "retry_after",
+    },
   ],
   "POST /api/platform/messages/{report_id}/handle": [
     {
@@ -2117,6 +2121,10 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     {
       status: 409,
       code: "cannot_disable_self",
+    },
+    {
+      status: 409,
+      code: "self_password",
     },
     {
       status: 409,
@@ -2223,12 +2231,6 @@ export const API_ERRORS_BY_OPERATION: Readonly<
       code: "session_expired",
     },
   ],
-  "POST /api/platform/tenants/{tenant_id}/market-verification/review": [
-    {
-      status: 400,
-      code: "reasons_required",
-    },
-  ],
   "POST /api/platform/tenants/{tenant_id}/subscription": [
     {
       status: 400,
@@ -2281,28 +2283,6 @@ export const API_ERRORS_BY_OPERATION: Readonly<
     {
       status: 409,
       code: "trial_not_reassignable",
-    },
-  ],
-  "POST /api/platform/tenants/{tenant_id}/subscription-proofs/{proof_id}/review": [
-    {
-      status: 400,
-      code: "already_reviewed",
-    },
-    {
-      status: 400,
-      code: "reason_required",
-    },
-    {
-      status: 400,
-      code: "reference_used",
-    },
-    {
-      status: 403,
-      code: "admin_required",
-    },
-    {
-      status: 403,
-      code: "platform_staff_required",
     },
   ],
   "POST /api/platform/verifications/{tenant_id}/{action}": [

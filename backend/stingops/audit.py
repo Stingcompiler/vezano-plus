@@ -51,6 +51,12 @@ LABELS: dict[str, str] = {
     "ledger_attempt_refused": "محاولة تعديل دفتر مرفوضة",
     "offer_suspended": "تعليق عرض",
     "report_closed": "إغلاق بلاغ",
+    "message_handled": "معالجة رسالة",
+    "feedback_updated": "تحديث ملاحظة",
+    "feedback_emailed": "ردّ على ملاحظة بالبريد",
+    "feedback_attachment_viewed": "عرض صورة ملاحظة",
+    "app_release_published": "نشر إصدار",
+    "app_release_removed": "سحب إصدار",
 }
 PREFIX_LABELS: tuple[tuple[str, str], ...] = (
     ("plan.", "تعديل باقة"),
@@ -69,7 +75,17 @@ CATEGORIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "market": ("السوق", ("dispute_", "offer_", "report_", "appeal_", "ledger_attempt_refused")),
     "ops": (
         "التشغيل",
-        ("announcement_", "channel_", "restore_drill", "live_restore_", "m0_computed", "demo."),
+        (
+            "announcement_",
+            "channel_",
+            "restore_drill",
+            "live_restore_",
+            "m0_computed",
+            "demo.",
+            "message_",
+            "feedback_",
+            "app_release_",
+        ),
     ),
     "operators": (
         "المشغّلون",

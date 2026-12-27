@@ -25,7 +25,7 @@ class OperatorProfile(models.Model):
 
     # 0005 §١١٨ — «الدعم» يقرأ كل شيء ولا يغيّر إلا طلبات الجولة؛ المالي والتسعير والأعلام
     # والمشغّلون لمدير المنصة (`stingops.roles`)
-    role = models.CharField(max_length=10, choices=Role.choices, default=Role.ADMIN)
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.SUPPORT)
     # 0005 §١٣٨ — كلمة مرور وضعها مشغّل آخر (إنشاء أو إعادة تعيين) تُغيَّر عند أول دخول قبل أي شاشة
     must_change_password = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)

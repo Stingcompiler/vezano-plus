@@ -22,7 +22,7 @@ from market import order_flow as flow_svc
 from market import orders as orders_svc
 from market import services
 from market import settlement as settle_svc
-from market.models import MarketAccount, MarketInvite, MarketOrder, MarketPayment, MarketReport
+from market.models import MarketInvite, MarketOrder, MarketPayment, MarketReport
 
 
 def _ctx(request: Request) -> tuple[AuthContext | None, Any]:
@@ -126,40 +126,6 @@ class MarketProfileView(APIView):
             except services.MarketRejected as e:
                 return _reject(e)
             return Response({"profile": services.profile_payload(p, v)})
-
-
-class PlatformMarketVerificationReviewView(APIView):
-    """PLT-06 عبر الـAPI: `{decision: verified|needs_more|rejected, reasons?: {field: text}}`."""
-
-    permission_classes = (IsAuthenticated,)
-
-    @extend_schema(request=None, responses={200: None, 400: None, 403: None, 404: None})
-    def post(self, request: Request, tenant_id: uuid.UUID) -> Response:
-        auth = request.auth
-        if not isinstance(auth, AuthContext) or not auth.user.is_platform_staff:
-            return Response({"detail": "platform_staff_required"}, status=status.HTTP_403_FORBIDDEN)
-        from stingops.roles import require_admin
-
-        require_admin(auth.user)  # 0005 §١١٨ — قرار مالي/تحقّق لمدير المنصة
-        body: dict[str, Any] = request.data if isinstance(request.data, dict) else {}
-        raw = body.get("reasons")
-        reasons = {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else None
-        with tenant_context(tenant_id):
-            acc = MarketAccount.objects.first()
-            if acc is None:
-                return Response({"detail": "not_found"}, status=404)
-            try:
-                services.review_verification(
-                    acc,
-                    reviewer_name=auth.user.display_name,
-                    decision=str(body.get("decision", "")),
-                    reasons=reasons,
-                )
-            except services.MarketRejected as e:
-                return _reject(e)
-            return Response(
-                {"verification": acc.verification, "review_reasons": acc.review_reasons}
-            )
 
 
 # ------------------------------------------------------------------ MP-10/MP-11 (T3.4)

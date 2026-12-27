@@ -314,7 +314,7 @@ class MarketScenarioView(APIView):
                     display_name="طيب — تشغيل",
                     is_platform_staff=True,
                 )
-            ensure_operator(op)
+            ensure_operator(op, "admin")
             _s, op_tokens = issue_session_tokens(op)
         with tenant_context(b.id):
             set_for_scenario(state="active", plan_code="dual")

@@ -73,11 +73,24 @@ export function setOperatorExpiredHandler(handler: ((next: string) => void) | nu
  * الدخول بوجهة العودة.
  */
 export function platformApi(): ContractsClient {
-  client ??= createApiClient({
+  if (client) return client;
+  client = createApiClient({
     baseUrl: apiBaseUrl(),
     getAccessToken: () => token,
     resume: async () => ((await resumeOperator()) && token ? { access: token } : null),
     onUnauthorized: () => expireOperator(),
+  });
+  // خُفّض الدور أثناء الجلسة: رفض الخادم يصحّح الدور المحفوظ، فتُعلن كل شاشة السبب بدل زرّ صامت
+  client.use({
+    async onResponse({ response }) {
+      if (response.status !== 403) return undefined;
+      const body = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { detail?: string } | null;
+      if (body?.detail === "admin_required") role = "support";
+      return undefined;
+    },
   });
   return client;
 }

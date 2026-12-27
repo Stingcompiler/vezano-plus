@@ -170,6 +170,14 @@ def message_detail(report_id: uuid.UUID) -> dict[str, Any]:
     return {**_report_row(r, tenants, handled), "payload": r.payload}
 
 
+def message_tenant(report_id: uuid.UUID) -> Any:
+    """منشأة الرسالة — لسجل تدقيق المشغّلين."""
+    with platform_context():
+        return (
+            SupportReport.unscoped.filter(id=report_id).values_list("tenant_id", flat=True).first()
+        )
+
+
 def handle_message(report_id: uuid.UUID, *, note: str, by_name: str) -> dict[str, Any]:
     with platform_context():
         if not SupportReport.unscoped.filter(id=report_id).exists():

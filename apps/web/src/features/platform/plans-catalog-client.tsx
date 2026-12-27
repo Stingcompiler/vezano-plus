@@ -22,6 +22,7 @@ import "@/features/sys/sys.css";
 import "@/features/public/public.css";
 import "./platform.css";
 import { dayMonth, hhmm } from "@/features/home/format";
+import { ADMIN_ONLY, AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { PageTitle } from "@/features/platform/page-title";
 import { PlatformFrame } from "@/features/platform/platform-nav";
@@ -90,6 +91,7 @@ const FEATURE_LABELS: Record<string, string> = {
   supplier_analytics: "تحليلات المورد المتقدّمة",
 };
 const ERRORS: Record<string, string> = {
+  admin_required: ADMIN_ONLY,
   name_required: "اسم الباقة مطلوب.",
   code_invalid: "الرمز حروف لاتينية صغيرة وأرقام و_ (حتى 20).",
   code_exists: "يوجد باقة بهذا الرمز.",
@@ -563,7 +565,7 @@ export function PlansCatalogClient() {
                 <PageTitle text="الباقات والتسعير — ما تراه الصفحة العامة يُحرَّر هنا" />
               </h2>
               {/* §٢١٢: الإنشاء قرب عنوان القائمة لا بعد آخر باقة */}
-              {data && editing !== "new" ? (
+              {data && editing !== "new" && isPlatformAdmin() ? (
                 <Button
                   onClick={() => {
                     setEditing("new");
@@ -595,6 +597,7 @@ export function PlansCatalogClient() {
             {done ? <Status state="success" label={done} /> : null}
             {data ? (
               <>
+                <AdminOnly />
                 {editing === "new" ? form : null}
                 <ul className="plt-plans">
                   {data.plans.map((p) => (
@@ -791,31 +794,33 @@ export function PlansCatalogClient() {
                           </div>
                         </div>
                       ) : (
-                        <div className="acc-actions plt-ops-row">
-                          <Button
-                            variant="secondary"
-                            onClick={() => {
-                              setEditing(p.code);
-                              setPriceFor("");
-                              setDraft(fromPlan(p));
-                              setError("");
-                            }}
-                          >
-                            عدّل
-                          </Button>
-                          {!p.trial ? (
+                        <AdminOnly quiet>
+                          <div className="acc-actions plt-ops-row">
                             <Button
                               variant="secondary"
                               onClick={() => {
-                                setPriceFor(p.code);
-                                setEditing("");
+                                setEditing(p.code);
+                                setPriceFor("");
+                                setDraft(fromPlan(p));
                                 setError("");
                               }}
                             >
-                              سعر مقبل بتاريخ
+                              عدّل
                             </Button>
-                          ) : null}
-                        </div>
+                            {!p.trial ? (
+                              <Button
+                                variant="secondary"
+                                onClick={() => {
+                                  setPriceFor(p.code);
+                                  setEditing("");
+                                  setError("");
+                                }}
+                              >
+                                سعر مقبل بتاريخ
+                              </Button>
+                            ) : null}
+                          </div>
+                        </AdminOnly>
                       )}
                     </li>
                   ))}

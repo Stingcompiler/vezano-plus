@@ -12,6 +12,7 @@ import "@/features/sys/sys.css";
 import "@/features/public/public.css";
 import "./platform.css";
 import { dayMonth, hhmm } from "@/features/home/format";
+import { ADMIN_ONLY, AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { PlatformFrame } from "@/features/platform/platform-nav";
 
@@ -43,7 +44,7 @@ const ERRORS: Record<string, string> = {
   tenant_account_email: "هذا بريد حساب متجر — المشغّل حساب من نوع آخر ولا يُنشأ عليه.",
   account_exists: "يوجد حساب بهذا البريد أصلاً.",
   cannot_disable_self: "لا تعطّل حسابك أنت.",
-  admin_required: "هذا لمدير المنصة — صلاحيتك «الدعم» قراءة فقط.",
+  admin_required: ADMIN_ONLY,
   self_role: "لا تغيّر دورك أنت — يغيّره مدير آخر.",
   role_invalid: "دور غير معروف.",
   already_in_state: "الحالة كما هي.",
@@ -210,7 +211,7 @@ export function OperatorsClient() {
                         {/* 0005 §١٣٨ — كلمة وضعها مشغّل آخر تُغيَّر عند أول دخول */}
                         {op.must_change_password ? " · ينتظر تغيير كلمة المرور المؤقتة" : null}
                       </div>
-                      {!op.is_me ? (
+                      {!op.is_me && isPlatformAdmin() ? (
                         <div className="acc-actions plt-ops-row">
                           {op.active ? (
                             <Button
@@ -277,58 +278,60 @@ export function OperatorsClient() {
                 </ul>
                 {error ? <Status state="validation_error" label={error} /> : null}
 
-                <h3 className="cat-head__title">مشغّل جديد</h3>
-                <form className="plt-ops" onSubmit={(e) => void create(e)} noValidate>
-                  <div className="plt-ops__fields plt-ops__fields--3">
-                    <TextField
-                      label="الاسم"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                    <TextField
-                      label="البريد"
-                      mono
-                      inputMode="email"
-                      autoComplete="off"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                    <TextField
-                      label="كلمة مرور أولية"
-                      kind="password"
-                      autoComplete="new-password"
-                      hint="10 أحرف على الأقل — يغيّرها المشغّل بعد أول دخول"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </div>
-                  <div className="pos-chips" role="group" aria-label="الدور">
-                    {(["support", "admin"] as const).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        className={`pos-chip${newRole === r ? " pos-chip--on" : ""}`}
-                        aria-pressed={newRole === r}
-                        onClick={() => setNewRole(r)}
+                <AdminOnly>
+                  <h3 className="cat-head__title">مشغّل جديد</h3>
+                  <form className="plt-ops" onSubmit={(e) => void create(e)} noValidate>
+                    <div className="plt-ops__fields plt-ops__fields--3">
+                      <TextField
+                        label="الاسم"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                      <TextField
+                        label="البريد"
+                        mono
+                        inputMode="email"
+                        autoComplete="off"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                      <TextField
+                        label="كلمة مرور أولية"
+                        kind="password"
+                        autoComplete="new-password"
+                        hint="10 أحرف على الأقل — يغيّرها المشغّل بعد أول دخول"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                      />
+                    </div>
+                    <div className="pos-chips" role="group" aria-label="الدور">
+                      {(["support", "admin"] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          className={`pos-chip${newRole === r ? " pos-chip--on" : ""}`}
+                          aria-pressed={newRole === r}
+                          onClick={() => setNewRole(r)}
+                        >
+                          {r === "support" ? "الدعم — قراءة فقط" : "مدير المنصة — كل شيء"}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="acc-actions">
+                      <Button
+                        type="submit"
+                        loading={busy === "create"}
+                        disabledReason={
+                          !name.trim() || !email.trim() || password.length < 10
+                            ? "الاسم والبريد وكلمة مرور من 10 أحرف"
+                            : undefined
+                        }
                       >
-                        {r === "support" ? "الدعم — قراءة فقط" : "مدير المنصة — كل شيء"}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="acc-actions">
-                    <Button
-                      type="submit"
-                      loading={busy === "create"}
-                      disabledReason={
-                        !name.trim() || !email.trim() || password.length < 10
-                          ? "الاسم والبريد وكلمة مرور من 10 أحرف"
-                          : undefined
-                      }
-                    >
-                      أنشئ المشغّل
-                    </Button>
-                  </div>
-                </form>
+                        أنشئ المشغّل
+                      </Button>
+                    </div>
+                  </form>
+                </AdminOnly>
                 <p className="acc-choice__note">{data.rule}</p>
               </>
             ) : null}

@@ -63,16 +63,16 @@ def test_seller_verification_and_profile(ctx: dict[str, Any]) -> None:  # noqa: 
         staff = User.unscoped.create(
             tenant=None, username="plt", display_name="مشرف السوق", is_platform_staff=True
         )
-        # 0005 §١١٨ — المراجعة لمدير المنصة؛ ملف المشغّل الافتراضي «مدير»
+        # 0005 §١١٨ — المراجعة لمدير المنصة
         from stingops.services import ensure_operator
 
-        ensure_operator(staff)
+        ensure_operator(staff, "admin")
     from core.auth.tokens import issue_session_tokens
 
     with platform_context():
         _s, refresh = issue_session_tokens(staff)
     sh = {"Authorization": f"Bearer {refresh.access_token}"}
-    url = f"/api/platform/tenants/{ctx['tenant'].id}/market-verification/review"
+    url = f"/api/platform/verifications/{ctx['tenant'].id}/decide"
     r = c.post(url, {"decision": "needs_more"}, content_type="application/json", headers=sh)
     assert r.status_code == 400 and r.json()["detail"] == "reasons_required"
     r = c.post(
@@ -81,7 +81,7 @@ def test_seller_verification_and_profile(ctx: dict[str, Any]) -> None:  # noqa: 
         content_type="application/json",
         headers=sh,
     )
-    assert r.status_code == 200 and r.json()["verification"] == "needs_more"
+    assert r.status_code == 200 and r.json()["request"]["status"] == "needs_more"
     a = c.get("/api/market/account", headers=h).json()["account"]
     doc = next(i for i in a["checklist"] if i["key"] == "registry_doc")
     assert doc["reason"] == "سجل تجاري غير مقروء"
@@ -99,7 +99,7 @@ def test_seller_verification_and_profile(ctx: dict[str, Any]) -> None:  # noqa: 
         == "pending"
     )
     r = c.post(url, {"decision": "verified"}, content_type="application/json", headers=sh)
-    assert r.status_code == 200 and r.json()["verification"] == "verified"
+    assert r.status_code == 200 and r.json()["request"]["status"] == "verified"
     a = c.get("/api/market/account", headers=h).json()["account"]
     assert a["role"] == "both"
     p = c.get("/api/market/profile", headers=h).json()["profile"]

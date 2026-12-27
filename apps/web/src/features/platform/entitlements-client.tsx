@@ -14,6 +14,7 @@ import "@/features/public/public.css";
 import "@/features/market/market.css";
 import "./platform.css";
 import { hhmm } from "@/features/home/format";
+import { ADMIN_ONLY, AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { PageTitle } from "@/features/platform/page-title";
 import { PlatformFrame } from "@/features/platform/platform-nav";
@@ -203,7 +204,11 @@ export function EntitlementsClient() {
             {err && !["no_global_override", "scope_required"].includes(err) ? (
               <Notice kind="warning" title="لم يُحفظ">
                 <p className="acc-lead">
-                  {err === "feature_invalid" ? "حدّ الفروع صلب لكل باقة — ليس علماً يُبدَّل." : err}
+                  {err === "feature_invalid"
+                    ? "حدّ الفروع صلب لكل باقة — ليس علماً يُبدَّل."
+                    : err === "admin_required"
+                      ? ADMIN_ONLY
+                      : err}
                 </p>
               </Notice>
             ) : null}
@@ -242,9 +247,11 @@ export function EntitlementsClient() {
                   </p>
                 ) : null}
                 {/* §٢١٢: مصفوفة — الخصائص صفوف والباقات أعمدة؛ كل خانة حالتها بكلمتها، والنقر يحفظ فوراً */}
-                <p className="acc-choice__note plt-ent__how">
-                  النقر على خانة يحفظ التغيير لتلك الباقة فوراً ويُسجَّل باسمك.
-                </p>
+                <AdminOnly>
+                  <p className="acc-choice__note plt-ent__how">
+                    النقر على خانة يحفظ التغيير لتلك الباقة فوراً ويُسجَّل باسمك.
+                  </p>
+                </AdminOnly>
                 <div
                   className="plt-ent"
                   style={{ "--plt-ent-plans": data.plans.length } as CSSProperties}
@@ -287,6 +294,7 @@ export function EntitlementsClient() {
                                     className="plt-ent__switch"
                                     aria-pressed={c.enabled}
                                     aria-busy={busy === `${p.code}:${c.feature}` || undefined}
+                                    disabled={!isPlatformAdmin()}
                                     onClick={() => void toggle(p, c)}
                                   >
                                     <span className="plt-ent__plan">{p.name}</span>
@@ -328,51 +336,53 @@ export function EntitlementsClient() {
                   علمٌ بلا نطاق قد يتسرّب إلى الجميع — النطاق باقة أو بيئة صراحةً.
                 </p>
                 {/* §٢١٢: نموذج محدود العرض — المفتاح ونوع النطاق وقيمته مجموعة واحدة */}
-                <fieldset className="plt-flag-form">
-                  <legend className="visually-hidden">علم تشغيل جديد</legend>
-                  <TextField
-                    label="مفتاح العلم"
-                    mono
-                    value={flagKey}
-                    onChange={(e) => setFlagKey(e.target.value)}
-                  />
-                  <div className="plt-flag-form__scope">
-                    <span className="plt-flag-form__label">نوع النطاق</span>
-                    <div className="pos-chips" role="group" aria-label="نطاق العلم">
-                      {(
-                        [
-                          ["plan", "باقة"],
-                          ["env", "بيئة"],
-                        ] as const
-                      ).map(([k, label]) => (
-                        <button
-                          key={k}
-                          type="button"
-                          aria-pressed={flagScopeKind === k}
-                          className={`pos-chip${flagScopeKind === k ? " pos-chip--on" : ""}`}
-                          onClick={() => setFlagScopeKind(k)}
-                        >
-                          {label}
-                        </button>
-                      ))}
+                <AdminOnly quiet>
+                  <fieldset className="plt-flag-form">
+                    <legend className="visually-hidden">علم تشغيل جديد</legend>
+                    <TextField
+                      label="مفتاح العلم"
+                      mono
+                      value={flagKey}
+                      onChange={(e) => setFlagKey(e.target.value)}
+                    />
+                    <div className="plt-flag-form__scope">
+                      <span className="plt-flag-form__label">نوع النطاق</span>
+                      <div className="pos-chips" role="group" aria-label="نطاق العلم">
+                        {(
+                          [
+                            ["plan", "باقة"],
+                            ["env", "بيئة"],
+                          ] as const
+                        ).map(([k, label]) => (
+                          <button
+                            key={k}
+                            type="button"
+                            aria-pressed={flagScopeKind === k}
+                            className={`pos-chip${flagScopeKind === k ? " pos-chip--on" : ""}`}
+                            onClick={() => setFlagScopeKind(k)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                  <TextField
-                    label="النطاق (رمز الباقة أو اسم البيئة)"
-                    mono
-                    value={flagScope}
-                    onChange={(e) => setFlagScope(e.target.value)}
-                  />
-                  <div className="acc-actions plt-flag-form__save">
-                    <Button
-                      loading={busy === "flag"}
-                      onClick={() => void saveFlag()}
-                      disabledReason={flagKey.trim() ? undefined : "اكتب مفتاح العلم"}
-                    >
-                      حفظ العلم
-                    </Button>
-                  </div>
-                </fieldset>
+                    <TextField
+                      label="النطاق (رمز الباقة أو اسم البيئة)"
+                      mono
+                      value={flagScope}
+                      onChange={(e) => setFlagScope(e.target.value)}
+                    />
+                    <div className="acc-actions plt-flag-form__save">
+                      <Button
+                        loading={busy === "flag"}
+                        onClick={() => void saveFlag()}
+                        disabledReason={flagKey.trim() ? undefined : "اكتب مفتاح العلم"}
+                      >
+                        حفظ العلم
+                      </Button>
+                    </div>
+                  </fieldset>
+                </AdminOnly>
                 {data.flags.length ? (
                   <ul className="plt-flags">
                     {data.flags.map((f) => (

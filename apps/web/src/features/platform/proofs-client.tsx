@@ -16,6 +16,7 @@ import "./platform.css";
 import "./proofs.css";
 import { agoParts, dayMonth } from "@/features/home/format";
 import { MonoText } from "@/features/org/mono";
+import { ADMIN_ONLY, AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { imageSrc } from "@/features/platform/image-src";
 import { PageTitle } from "@/features/platform/page-title";
@@ -248,7 +249,9 @@ export function ProofsClient() {
                       ? "الرفض لا يوقف الخدمة فوراً: للتاجر مهلة معلنة لتصحيح الإيصال، والتعطيل يأتي بإشعار سابق لا مفاجأة."
                       : err.code === "already_reviewed"
                         ? "الاعتماد يكتب مدة الاشتراك مرة واحدة. محاولة ثانية على نفس الإيصال تُرفض ولا تُمدِّد شهراً إضافياً."
-                        : err.code}
+                        : err.code === "admin_required"
+                          ? ADMIN_ONLY
+                          : err.code}
                 </p>
                 {err.code === "reference_used" ? (
                   <p className="acc-choice__note">
@@ -299,6 +302,7 @@ export function ProofsClient() {
                     <span className="sting-mono plt-proofs__count">{data.pending_count}</span>
                   </p>
                 </div>
+                <AdminOnly />
                 {data.proofs.length === 0 ? (
                   <Notice kind="empty" title="القائمة محدّثة">
                     <p className="acc-lead">لا إيصالات بانتظار المراجعة.</p>
@@ -310,13 +314,19 @@ export function ProofsClient() {
                 <ul id="plt-proofs-list" className="cus-list">
                   {data.proofs.map((p) => (
                     <li key={p.id}>
-                      <Button
-                        variant="quiet"
-                        loading={busy === "open"}
-                        onClick={() => void act(p, "open")}
-                      >
-                        {p.tenant_name} · <span className="sting-mono">{p.reference}</span>
-                      </Button>
+                      {isPlatformAdmin() ? (
+                        <Button
+                          variant="quiet"
+                          loading={busy === "open"}
+                          onClick={() => void act(p, "open")}
+                        >
+                          {p.tenant_name} · <span className="sting-mono">{p.reference}</span>
+                        </Button>
+                      ) : (
+                        <strong>
+                          {p.tenant_name} · <span className="sting-mono">{p.reference}</span>
+                        </strong>
+                      )}
                       <div className="cus-sub">
                         وصل {agoWord(p.submitted_at)} ·{" "}
                         <span className="sting-mono">{formatMinor(p.amount_minor)}</span> على{" "}

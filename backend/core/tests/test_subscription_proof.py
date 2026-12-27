@@ -73,38 +73,32 @@ def test_submit_pending_duplicate_and_review(ctx: dict[str, Any]) -> None:  # no
         staff = User.unscoped.create(
             tenant=None, username="plt", display_name="مراجع المنصة", is_platform_staff=True
         )
-        # 0005 §١١٨ — المراجعة لمدير المنصة؛ ملف المشغّل الافتراضي «مدير»
+        # 0005 §١١٨ — المراجعة لمدير المنصة
         from stingops.services import ensure_operator
 
-        ensure_operator(staff)
+        ensure_operator(staff, "admin")
     # موظف المنصة يستعمل جلسة حساب بلا جهاز (تخويل الفرع ليس مطلوباً للمراجعة)
     from core.auth.tokens import issue_session_tokens
 
     with platform_context():
         _s, refresh = issue_session_tokens(staff)
     sh = {"Authorization": f"Bearer {refresh.access_token}"}
-    url = f"/api/platform/tenants/{ctx['tenant'].id}/subscription-proofs/{proof['id']}/review"
-    assert (
-        c.post(url, {"decision": "reject"}, content_type="application/json", headers=sh).json()[
-            "detail"
-        ]
-        == "reason_required"
-    )
-    r = c.post(url, {"decision": "approve"}, content_type="application/json", headers=sh)
+    url = f"/api/platform/proofs/{ctx['tenant'].id}/{proof['id']}"
+    r = c.post(f"{url}/reject", {}, content_type="application/json", headers=sh)
+    assert r.json()["detail"] == "reason_required"
+    r = c.post(f"{url}/approve", {}, content_type="application/json", headers=sh)
     assert r.status_code == 200, r.content
-    assert r.json()["proof"]["status"] == "approved" and r.json()["proof"]["extension_days"] == 30
+    assert r.json()["proof"]["status"] == "approved"
     with tenant_context(ctx["tenant"].id):
         sub = subscription.ensure_subscription()
         assert sub.plan_code == "dual" and sub.state == "active"
         assert (sub.expires_at - timezone.now()) > timedelta(days=55)  # 30 القائمة + 30 التمديد
     # لا شهر إضافي بالخطأ
-    r = c.post(url, {"decision": "approve"}, content_type="application/json", headers=sh)
-    assert r.status_code == 400 and r.json()["detail"] == "already_reviewed"
+    r = c.post(f"{url}/approve", {}, content_type="application/json", headers=sh)
+    assert r.status_code == 409 and r.json()["detail"] == "already_reviewed"
     # المالك لا يراجع
-    assert (
-        c.post(url, {"decision": "approve"}, content_type="application/json", headers=h).status_code
-        == 403
-    )
+    r = c.post(f"{url}/approve", {}, content_type="application/json", headers=h)
+    assert r.status_code == 403
 
 
 def test_text_first_then_image_and_rejection(ctx: dict[str, Any]) -> None:  # noqa: F811
@@ -132,15 +126,15 @@ def test_text_first_then_image_and_rejection(ctx: dict[str, Any]) -> None:  # no
         )
         from stingops.services import ensure_operator
 
-        ensure_operator(staff)
+        ensure_operator(staff, "admin")
     from core.auth.tokens import issue_session_tokens
 
     with platform_context():
         _s, refresh = issue_session_tokens(staff)
     sh = {"Authorization": f"Bearer {refresh.access_token}"}
     r = c.post(
-        f"/api/platform/tenants/{ctx['tenant'].id}/subscription-proofs/{pid}/review",
-        {"decision": "reject", "reason": "فرق مبلغ"},
+        f"/api/platform/proofs/{ctx['tenant'].id}/{pid}/reject",
+        {"reason": "فرق مبلغ"},
         content_type="application/json",
         headers=sh,
     )

@@ -14,6 +14,7 @@ from typing import Any
 from django.contrib.auth.hashers import make_password
 from django.utils import timezone
 
+from core import ratelimit
 from core.auth import totp
 from core.auth.accounts import create_account, normalize_identifier
 from core.models import Account, Session, User
@@ -21,6 +22,9 @@ from core.tenancy import platform_context
 from stingops.models import OperatorAccessLog, OperatorProfile
 
 MIN_PASSWORD = 10
+# تخمين الكلمة الحالية من جلسة مفتوحة: خمس محاولات فاشلة ثم انتظار (مراجعة 2026-12-27)
+PASSWORD_FAILURES = 5
+PASSWORD_WINDOW_SECONDS = 15 * 60
 RULE = (
     "المشغّل حساب من نوع آخر: لا يُنشأ على بريد مالك متجر، وكلمة المرور تُعاد بأمر مشغّل آخر، "
     "والتعطيل يُسقط الجلسات فوراً."
@@ -164,7 +168,12 @@ def set_active(op_id: uuid.UUID, *, active: bool, actor: User) -> dict[str, Any]
 
 
 def reset_password(op_id: uuid.UUID, *, password: str, actor: User) -> dict[str, Any]:
-    """كلمة مرور جديدة لمشغّل (نسيها أو سُرّبت) — تُسقط جلساته."""
+    """كلمة مرور جديدة لمشغّل آخر (نسيها أو سُرّبت) — تُسقط جلساته.
+
+    لا يعيد المدير تعيين كلمته هو من هنا: كان ذلك يغيّرها بلا الكلمة الحالية، فجلسة مسروقة تستولي
+    على الحساب (مراجعة 2026-12-27). كلمته تتغيّر من `change_own_password`."""
+    if op_id == actor.id:
+        raise OperatorOpRejected("self_password", 409)
     if len(password) < MIN_PASSWORD:
         raise OperatorOpRejected("password_too_short")
     with platform_context():
@@ -177,8 +186,8 @@ def reset_password(op_id: uuid.UUID, *, password: str, actor: User) -> dict[str,
         Session.unscoped.filter(user=prof.user, revoked_at__isnull=True).update(
             revoked_at=timezone.now()
         )
-        # 0005 §١٣٨ — ما وضعه مشغّل لغيره يُغيَّر عند أول دخول؛ من يعيد تعيين كلمته هو لا يُسأل ثانية
-        if prof.user_id != actor.id and not prof.must_change_password:
+        # 0005 §١٣٨ — ما وضعه مشغّل لغيره يُغيَّر عند أول دخول
+        if not prof.must_change_password:
             prof.must_change_password = True
             prof.save(update_fields=["must_change_password"])
         row = _row(prof, me=actor.id)
@@ -186,21 +195,30 @@ def reset_password(op_id: uuid.UUID, *, password: str, actor: User) -> dict[str,
     return row
 
 
-def change_own_password(*, user: User, current: str, new: str) -> None:
-    """المشغّل يغيّر كلمة مروره بنفسه (إلزامي بعد كلمة مؤقتة — 0005 §١٣٨). الجلسة الحالية تبقى."""
+def change_own_password(*, user: User, session: Session, current: str, new: str) -> None:
+    """المشغّل يغيّر كلمة مروره بنفسه (إلزامي بعد كلمة مؤقتة — 0005 §١٣٨). الجلسة الحالية تبقى
+    وتسقط جلساته الأخرى: من عرف الكلمة القديمة لا يبقى داخلاً بعد تغييرها."""
     from django.contrib.auth.hashers import check_password
 
     if len(new) < MIN_PASSWORD:
         raise OperatorOpRejected("password_too_short")
     if new == current:
         raise OperatorOpRejected("password_unchanged")
+    subject = str(user.id)
+    if ratelimit.count("operator_password", subject) >= PASSWORD_FAILURES:
+        raise OperatorOpRejected("retry_after", 429)
     with platform_context():
         prof = _profile(user.id)
         account = prof.user.account
         if account is None or not check_password(current, account.password):
+            ratelimit.hit("operator_password", subject, PASSWORD_WINDOW_SECONDS)
             raise OperatorOpRejected("invalid_current_password")
         account.password = make_password(new)
         account.save(update_fields=["password"])
         prof.must_change_password = False
         prof.save(update_fields=["must_change_password"])
+        Session.unscoped.filter(user=user, revoked_at__isnull=True).exclude(id=session.id).update(
+            revoked_at=timezone.now()
+        )
+    ratelimit.clear("operator_password", subject)
     _log(user, "operator.change_password", "")

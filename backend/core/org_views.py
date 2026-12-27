@@ -641,45 +641,6 @@ class SubscriptionProofImageView(APIView):
             return Response({"proof": subscription.proof_payload(p)})
 
 
-class ProofReviewSerializer(serializers.Serializer[dict[str, Any]]):
-    decision = serializers.ChoiceField(choices=("approve", "reject"))
-    reason = serializers.CharField(max_length=300, required=False, allow_blank=True)
-
-
-class PlatformProofReviewView(APIView):
-    """مراجعة المشغّل (PLT-03 لاحقاً): الاعتماد يمدّد شهراً بمرجع الرقم مرة واحدة؛ الرفض بسبب.
-    لموظف المنصة (`is_platform_staff`) ضمن سياق المستأجر المذكور."""
-
-    permission_classes = (IsAuthenticated,)
-
-    @extend_schema(
-        request=ProofReviewSerializer, responses={200: None, 400: None, 403: None, 404: None}
-    )
-    def post(self, request: Request, tenant_id: uuid.UUID, proof_id: uuid.UUID) -> Response:
-        auth = request.auth
-        if not isinstance(auth, AuthContext) or not auth.user.is_platform_staff:
-            return Response({"detail": "platform_staff_required"}, status=status.HTTP_403_FORBIDDEN)
-        from stingops.roles import require_admin
-
-        require_admin(auth.user)  # 0005 §١١٨ — قرار مالي/تحقّق لمدير المنصة
-        s = ProofReviewSerializer(data=request.data)
-        s.is_valid(raise_exception=True)
-        with tenant_context(tenant_id):
-            p = SubscriptionProof.objects.filter(id=proof_id).first()
-            if p is None:
-                return Response({"detail": "proof_not_found"}, status=404)
-            try:
-                subscription.review_proof(
-                    p,
-                    reviewer_name=auth.user.display_name,
-                    approve=s.validated_data["decision"] == "approve",
-                    reason=str(s.validated_data.get("reason", "")),
-                )
-            except subscription.ProofRejected as e:
-                return Response({"detail": e.code}, status=400)
-            return Response({"proof": subscription.proof_payload(p)})
-
-
 # ---------------------------------------------------------------- ORG-09/10 الإعدادات والتدقيق
 from core import audit, org_settings  # noqa: E402
 

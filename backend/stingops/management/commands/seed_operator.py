@@ -16,6 +16,7 @@ from django.core.management.base import BaseCommand, CommandError
 from core.auth.accounts import create_account, normalize_identifier
 from core.models import Account, User
 from core.tenancy import platform_context
+from stingops.models import OperatorProfile
 from stingops.services import ensure_operator
 
 
@@ -49,5 +50,5 @@ class Command(BaseCommand):
                     is_platform_staff=True,
                     account=account,
                 )
-            ensure_operator(user)
+            ensure_operator(user, OperatorProfile.Role.ADMIN)
         self.stdout.write(f"المشغّل: {user.display_name} · البريد: {identifier}")

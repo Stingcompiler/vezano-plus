@@ -13,6 +13,7 @@ import "@/features/org/org.css";
 import "@/features/public/public.css";
 import "@/features/market/market.css";
 import "./platform.css";
+import { AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { PlatformFrame } from "@/features/platform/platform-nav";
 import { PlatformPager, pageQuery, type PageInfo } from "@/features/platform/paging";
@@ -167,7 +168,7 @@ export function DisputesOpsClient() {
             }
           />
           <div className="mp-check__hint">{d.limit_note}</div>
-          {!d.referred ? (
+          {!d.referred && isPlatformAdmin() ? (
             <div className="acc-actions">
               <Button
                 variant="quiet"
@@ -189,7 +190,7 @@ export function DisputesOpsClient() {
               ) : null}
             </div>
           ) : null}
-          {noteFor === d.id ? (
+          {noteFor === d.id && isPlatformAdmin() ? (
             <>
               <TextField
                 label="المسار المقترَح — يراه الطرفان"
@@ -279,6 +280,7 @@ export function DisputesOpsClient() {
               الخلافات المفتوحة
             </h3>
             <p className="acc-choice__note">مرتّبة بزمن الاستجابة المتبقّي</p>
+            <AdminOnly />
             <Table
               caption="الخلافات المفتوحة"
               columns={columns}

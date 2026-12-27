@@ -763,7 +763,8 @@
   ],
   "POST /api/platform/me/password": [
    "400:invalid_current_password",
-   "400:password_unchanged"
+   "400:password_unchanged",
+   "429:retry_after"
   ],
   "POST /api/platform/messages/{report_id}/handle": [
    "409:already_handled"
@@ -784,6 +785,7 @@
    "403:admin_required",
    "409:already_in_state",
    "409:cannot_disable_self",
+   "409:self_password",
    "409:self_role"
   ],
   "POST /api/platform/outbound/channels/{key}": [
@@ -821,9 +823,6 @@
    "401:not_remembered",
    "401:session_expired"
   ],
-  "POST /api/platform/tenants/{tenant_id}/market-verification/review": [
-   "400:reasons_required"
-  ],
   "POST /api/platform/tenants/{tenant_id}/subscription": [
    "400:days_out_of_range",
    "400:limits_invalid",
@@ -839,14 +838,6 @@
    "409:plan_archived",
    "409:same_plan",
    "409:trial_not_reassignable"
-  ],
-  "POST /api/platform/tenants/{tenant_id}/subscription-proofs/{proof_id}/review": [
-   "400:already_reviewed",
-   "400:reason_required",
-   "400:reference_used",
-   "401:لم يتم تزويد بيانات الدخول.",
-   "403:admin_required",
-   "403:platform_staff_required"
   ],
   "POST /api/platform/verifications/{tenant_id}/{action}": [
    "400:not_pending",
@@ -53670,30 +53661,6 @@
     "type": "object"
    }
   },
-  "POST /api/platform/tenants/{tenant_id}/market-verification/review": {
-   "200": {
-    "additionalProperties": false,
-    "properties": {
-     "review_reasons": {
-      "additionalProperties": false,
-      "properties": {
-       "registry_doc": {
-        "type": "string"
-       }
-      },
-      "type": "object"
-     },
-     "verification": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "verification",
-     "review_reasons"
-    ],
-    "type": "object"
-   }
-  },
   "POST /api/platform/tenants/{tenant_id}/subscription": {
    "200": {
     "additionalProperties": false,
@@ -54175,125 +54142,6 @@
     "required": [
      "result",
      "tenant"
-    ],
-    "type": "object"
-   }
-  },
-  "POST /api/platform/tenants/{tenant_id}/subscription-proofs/{proof_id}/review": {
-   "200": {
-    "additionalProperties": false,
-    "properties": {
-     "proof": {
-      "additionalProperties": false,
-      "properties": {
-       "addon_kind": {
-        "type": "string"
-       },
-       "addon_qty": {
-        "type": "integer"
-       },
-       "amount_minor": {
-        "type": "string"
-       },
-       "cycle": {
-        "type": "string"
-       },
-       "cycle_label": {
-        "type": "string"
-       },
-       "extension_days": {
-        "type": "integer"
-       },
-       "has_image": {
-        "type": "boolean"
-       },
-       "id": {
-        "type": "string"
-       },
-       "image_name": {
-        "type": "string"
-       },
-       "image_size": {
-        "type": "integer"
-       },
-       "kind": {
-        "type": "string"
-       },
-       "period_label": {
-        "type": "string"
-       },
-       "plan_code": {
-        "type": "string"
-       },
-       "receipt": {
-        "anyOf": [
-         {
-          "additionalProperties": false,
-          "properties": {
-           "id": {
-            "type": "string"
-           },
-           "number": {
-            "type": "string"
-           }
-          },
-          "required": [
-           "id",
-           "number"
-          ],
-          "type": "object"
-         },
-         {
-          "type": "null"
-         }
-        ]
-       },
-       "reference": {
-        "type": "string"
-       },
-       "rejection_reason": {
-        "type": "string"
-       },
-       "reviewed_at": {
-        "type": "string"
-       },
-       "reviewed_by_name": {
-        "type": "string"
-       },
-       "status": {
-        "type": "string"
-       },
-       "submitted_at": {
-        "type": "string"
-       }
-      },
-      "required": [
-       "id",
-       "reference",
-       "plan_code",
-       "amount_minor",
-       "period_label",
-       "cycle",
-       "cycle_label",
-       "kind",
-       "addon_kind",
-       "addon_qty",
-       "image_name",
-       "image_size",
-       "has_image",
-       "status",
-       "submitted_at",
-       "reviewed_at",
-       "reviewed_by_name",
-       "rejection_reason",
-       "extension_days",
-       "receipt"
-      ],
-      "type": "object"
-     }
-    },
-    "required": [
-     "proof"
     ],
     "type": "object"
    }

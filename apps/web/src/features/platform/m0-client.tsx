@@ -14,6 +14,7 @@ import "@/features/public/public.css";
 import "@/features/market/market.css";
 import "./platform.css";
 import { hhmm, MONTHS_AR } from "@/features/home/format";
+import { AdminOnly, isPlatformAdmin } from "@/features/platform/admin-only";
 import { operatorToken, platformApi } from "@/features/platform/operator-session";
 import { PlatformFrame } from "@/features/platform/platform-nav";
 
@@ -121,11 +122,13 @@ export function M0Client() {
                   تجميع
                 </p>
                 {!computing && data && data.state === "loading" ? (
-                  <div className="acc-actions">
-                    <Button loading={computing} onClick={() => void compute()}>
-                      احسب الآن
-                    </Button>
-                  </div>
+                  <AdminOnly>
+                    <div className="acc-actions">
+                      <Button loading={computing} onClick={() => void compute()}>
+                        احسب الآن
+                      </Button>
+                    </div>
+                  </AdminOnly>
                 ) : null}
               </Notice>
             ) : null}
@@ -134,9 +137,11 @@ export function M0Client() {
                 kind="warning"
                 title="بيانات قديمة"
                 action={
-                  <Button loading={computing} onClick={() => void compute()}>
-                    أعِد التجميع
-                  </Button>
+                  isPlatformAdmin() ? (
+                    <Button loading={computing} onClick={() => void compute()}>
+                      أعِد التجميع
+                    </Button>
+                  ) : undefined
                 }
               >
                 <p className="acc-lead">

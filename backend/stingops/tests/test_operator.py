@@ -32,7 +32,7 @@ def test_operator_login_and_tenants(ctx: dict[str, Any]) -> None:  # noqa: F811
             is_platform_staff=True,
             account=acc,
         )
-        prof = ensure_operator(op)
+        prof = ensure_operator(op, "admin")
     login = "/api/platform/login"
     # بيانات ناقصة/خاطئة: رسالة موحّدة لا تلمّح إلى وجود الحساب
     r = _post(c, {}, login, {"email": "x@y.z", "password": "p", "otp": "123456"})
@@ -111,7 +111,7 @@ def _operator_headers(username: str, name: str) -> dict[str, str]:
         op = User.unscoped.create(
             tenant=None, username=username, display_name=name, is_platform_staff=True
         )
-        ensure_operator(op)
+        ensure_operator(op, "admin")
         _s, rt = issue_session_tokens(op)
     return {"Authorization": f"Bearer {rt.access_token}"}
 
@@ -796,7 +796,7 @@ def test_operator_session_survives_reload_8h_cap_and_logout() -> None:
             is_platform_staff=True,
             account=acc,
         )
-        ensure_operator(op)
+        ensure_operator(op, "admin")
     r = _post(
         c,
         {},
@@ -900,7 +900,7 @@ def _operator_account(email: str, password: str) -> Any:
             is_platform_staff=True,
             account=acc,
         )
-        ensure_operator(op)
+        ensure_operator(op, "admin")
     return acc
 
 
